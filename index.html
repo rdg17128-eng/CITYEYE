@@ -1,0 +1,1327 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>CivicEye — 3D Live Map & Directions</title>
+  <link
+    href="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.css"
+    rel="stylesheet"
+  />
+  <script src="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.js"></script>
+  <script src="./config.js"></script>
+  <style>
+    :root {
+      --navy: #142B4A;
+      --blue: #2563EB;
+      --green: #16A36A;
+      --ink: #182230;
+      --muted: #64748B;
+      --surface: rgba(255, 255, 255, 0.96);
+      --border: rgba(20, 43, 74, 0.12);
+    }
+
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    html, body, #map {
+      width: 100%;
+      height: 100%;
+      font-family: Inter, system-ui, -apple-system, Segoe UI, sans-serif;
+      color: var(--ink);
+      overflow: hidden;
+    }
+
+    /* ---------------- Floating Top-Left Panel ---------------- */
+    .panel {
+      position: fixed;
+      top: 16px;
+      left: 16px;
+      z-index: 20;
+      width: min(360px, calc(100vw - 32px));
+      background: var(--surface);
+      backdrop-filter: blur(12px);
+      border: 1px solid var(--border);
+      border-radius: 18px;
+      box-shadow: 0 12px 34px rgba(20, 43, 74, 0.16);
+      padding: 14px;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+
+    .panel-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+    }
+
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      font-weight: 800;
+      font-size: 15px;
+      color: var(--navy);
+      letter-spacing: -0.02em;
+    }
+
+    .brand-dot {
+      width: 10px;
+      height: 10px;
+      border-radius: 50%;
+      background: linear-gradient(135deg, #2563EB, #16A36A);
+      box-shadow: 0 0 0 4px rgba(37, 99, 235, 0.15);
+    }
+
+    .hint-chip {
+      font-size: 11px;
+      font-weight: 600;
+      color: var(--muted);
+      background: #f1f5f9;
+      padding: 4px 8px;
+      border-radius: 999px;
+    }
+
+    .input-group {
+      position: relative;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      background: #f7f9fc;
+      border: 1px solid #e2e8f0;
+      border-radius: 12px;
+      padding: 0 10px;
+      height: 42px;
+      transition: border-color 0.15s, box-shadow 0.15s;
+    }
+
+    .input-group:focus-within {
+      border-color: var(--blue);
+      box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.14);
+      background: #fff;
+    }
+
+    .dot-from {
+      width: 10px;
+      height: 10px;
+      border-radius: 50%;
+      background: var(--blue);
+      box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.2);
+      flex-shrink: 0;
+    }
+
+    .dot-dest {
+      width: 10px;
+      height: 10px;
+      border-radius: 3px;
+      background: #e11d48;
+      box-shadow: 0 0 0 3px rgba(225, 29, 72, 0.18);
+      transform: rotate(45deg);
+      flex-shrink: 0;
+    }
+
+    .input-group input {
+      border: none;
+      outline: none;
+      background: transparent;
+      width: 100%;
+      font-size: 13px;
+      font-weight: 500;
+      color: var(--ink);
+    }
+
+    .icon-btn {
+      border: none;
+      background: transparent;
+      color: var(--muted);
+      cursor: pointer;
+      padding: 4px;
+      border-radius: 8px;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      transition: background 0.15s, color 0.15s;
+    }
+
+    .icon-btn:hover { background: #e2e8f0; color: var(--navy); }
+
+    .suggestions {
+      position: absolute;
+      top: calc(100% + 4px);
+      left: 0;
+      right: 0;
+      background: #fff;
+      border: 1px solid #e2e8f0;
+      border-radius: 12px;
+      box-shadow: 0 12px 26px rgba(20, 43, 74, 0.16);
+      max-height: 210px;
+      overflow-y: auto;
+      z-index: 40;
+      display: none;
+    }
+
+    .suggestions.open { display: block; }
+
+    .suggestion-item {
+      width: 100%;
+      text-align: left;
+      border: none;
+      background: transparent;
+      padding: 9px 12px;
+      font-size: 12px;
+      cursor: pointer;
+      border-bottom: 1px solid #f1f5f9;
+      display: flex;
+      flex-direction: column;
+      gap: 2px;
+    }
+
+    .suggestion-item:last-child { border-bottom: none; }
+    .suggestion-item:hover { background: #eff6ff; }
+    .suggestion-name { font-weight: 600; color: var(--navy); }
+    .suggestion-sub { font-size: 11px; color: var(--muted); }
+
+    .mode-row {
+      display: flex;
+      gap: 6px;
+    }
+
+    .mode-btn {
+      flex: 1;
+      border: 1px solid #e2e8f0;
+      background: #f8fafc;
+      color: var(--ink);
+      font-size: 12px;
+      font-weight: 600;
+      padding: 7px 6px;
+      border-radius: 10px;
+      cursor: pointer;
+      transition: all 0.15s;
+    }
+
+    .mode-btn.active {
+      background: var(--navy);
+      color: #fff;
+      border-color: var(--navy);
+    }
+
+    .action-row {
+      display: flex;
+      gap: 8px;
+    }
+
+    .btn {
+      flex: 1;
+      border: none;
+      border-radius: 11px;
+      padding: 10px 12px;
+      font-size: 13px;
+      font-weight: 700;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 6px;
+      transition: transform 0.12s, filter 0.15s;
+    }
+
+    .btn:active { transform: scale(0.98); }
+    .btn-primary { background: var(--blue); color: #fff; }
+    .btn-primary:hover { filter: brightness(0.95); }
+    .btn-success { background: var(--green); color: #fff; }
+    .btn-success:hover { filter: brightness(0.95); }
+    .btn-outline { background: #fff; color: var(--navy); border: 1px solid #cbd5e1; }
+    .btn-outline:hover { background: #f1f5f9; }
+    .btn:disabled { opacity: 0.5; cursor: not-allowed; }
+
+    /* ---------------- Route Summary & Steps ---------------- */
+    .route-card {
+      display: none;
+      flex-direction: column;
+      gap: 8px;
+      padding-top: 10px;
+      border-top: 1px solid #e2e8f0;
+    }
+
+    .route-card.open { display: flex; }
+
+    .route-metrics {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      background: linear-gradient(135deg, #eff6ff, #ecfdf5);
+      border: 1px solid rgba(37, 99, 235, 0.15);
+      border-radius: 12px;
+      padding: 10px 12px;
+    }
+
+    .metric-val { font-size: 18px; font-weight: 800; color: var(--navy); }
+    .metric-lbl { font-size: 11px; color: var(--muted); font-weight: 600; }
+
+    .steps-list {
+      max-height: 190px;
+      overflow-y: auto;
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+      padding-right: 4px;
+    }
+
+    .step-item {
+      display: flex;
+      align-items: flex-start;
+      gap: 8px;
+      padding: 7px 9px;
+      border-radius: 10px;
+      background: #f8fafc;
+      font-size: 12px;
+      line-height: 1.35;
+      border: 1px solid transparent;
+    }
+
+    .step-item.active {
+      background: #eff6ff;
+      border-color: rgba(37, 99, 235, 0.4);
+      font-weight: 600;
+    }
+
+    .step-num {
+      min-width: 20px;
+      height: 20px;
+      border-radius: 50%;
+      background: var(--navy);
+      color: #fff;
+      font-size: 10px;
+      font-weight: 700;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      margin-top: 1px;
+    }
+
+    .step-dist {
+      display: block;
+      font-size: 11px;
+      color: var(--muted);
+      font-weight: 500;
+      margin-top: 2px;
+    }
+
+    /* ---------------- Style Switcher (Bottom-Center) ---------------- */
+    .style-switcher {
+      position: fixed;
+      bottom: 20px;
+      left: 50%;
+      transform: translateX(-50%);
+      z-index: 15;
+      display: flex;
+      gap: 4px;
+      padding: 4px;
+      background: var(--surface);
+      backdrop-filter: blur(8px);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      box-shadow: 0 6px 20px rgba(20, 43, 74, 0.14);
+    }
+
+    .style-btn {
+      border: none;
+      background: transparent;
+      color: var(--ink);
+      padding: 7px 12px;
+      border-radius: 8px;
+      font-size: 12px;
+      font-weight: 600;
+      cursor: pointer;
+    }
+
+    .style-btn:hover { background: #eef2f7; }
+    .style-btn.active { background: var(--navy); color: #fff; }
+
+    /* ---------------- Live Navigation Banner (Top-Center/Right) ---------------- */
+    .nav-banner {
+      display: none;
+      position: fixed;
+      top: 16px;
+      left: 50%;
+      transform: translateX(-50%);
+      z-index: 25;
+      min-width: 280px;
+      max-width: min(460px, calc(100vw - 32px));
+      background: var(--navy);
+      color: #fff;
+      border-radius: 16px;
+      padding: 12px 16px;
+      box-shadow: 0 14px 36px rgba(10, 22, 38, 0.35);
+      align-items: center;
+      gap: 12px;
+    }
+
+    .nav-banner.open { display: flex; }
+
+    .nav-arrow {
+      width: 38px;
+      height: 38px;
+      border-radius: 12px;
+      background: var(--green);
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 18px;
+      flex-shrink: 0;
+    }
+
+    .nav-instruction { font-size: 13px; font-weight: 700; line-height: 1.3; }
+    .nav-meta { font-size: 11px; color: #cbd5e1; margin-top: 2px; }
+
+    .nav-controls {
+      display: flex;
+      gap: 6px;
+      margin-left: auto;
+    }
+
+    .nav-ctl-btn {
+      border: 1px solid rgba(255,255,255,0.2);
+      background: rgba(255,255,255,0.1);
+      color: #fff;
+      border-radius: 8px;
+      padding: 5px 8px;
+      font-size: 11px;
+      font-weight: 700;
+      cursor: pointer;
+    }
+    .nav-ctl-btn:hover { background: rgba(255,255,255,0.22); }
+
+    /* ---------------- Coords & Errors ---------------- */
+    .coords-pill {
+      position: fixed;
+      bottom: 20px;
+      left: 16px;
+      z-index: 12;
+      padding: 6px 11px;
+      background: rgba(20, 43, 74, 0.88);
+      color: #fff;
+      font-size: 11px;
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      border-radius: 999px;
+      pointer-events: none;
+    }
+
+    .error-banner {
+      display: none;
+      position: fixed;
+      top: 16px;
+      right: 64px;
+      z-index: 30;
+      max-width: 360px;
+      padding: 10px 14px;
+      background: #fff1f2;
+      color: #9f1239;
+      border: 1px solid #fecdd3;
+      border-radius: 12px;
+      font-size: 12px;
+      line-height: 1.4;
+      box-shadow: 0 8px 24px rgba(0,0,0,0.12);
+    }
+
+    /* ---------------- 3D Animated User Logo Marker ---------------- */
+    .user-3d-marker {
+      width: 68px;
+      height: 68px;
+      position: relative;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      cursor: grab;
+      perspective: 420px;
+    }
+    .user-3d-marker:active { cursor: grabbing; }
+
+    .user-sonar {
+      position: absolute;
+      width: 54px;
+      height: 54px;
+      border-radius: 50%;
+      background: radial-gradient(circle, rgba(37, 99, 235, 0.40) 0%, rgba(37, 99, 235, 0) 70%);
+      animation: sonarPulse 2s ease-out infinite;
+      transform: rotateX(55deg);
+      bottom: 2px;
+      pointer-events: none;
+    }
+
+    .user-shadow {
+      position: absolute;
+      width: 32px;
+      height: 12px;
+      border-radius: 50%;
+      background: rgba(15, 23, 42, 0.34);
+      filter: blur(4px);
+      bottom: 8px;
+      animation: shadowScale 2.4s ease-in-out infinite;
+      pointer-events: none;
+    }
+
+    .user-3d-avatar {
+      position: relative;
+      width: 48px;
+      height: 54px;
+      transform-style: preserve-3d;
+      animation: float3d 2.4s ease-in-out infinite;
+      filter: drop-shadow(0 8px 10px rgba(20, 43, 74, 0.38));
+    }
+
+    .user-heading-cone {
+      position: absolute;
+      inset: 0;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      transition: transform 0.25s linear;
+      pointer-events: none;
+    }
+
+    @keyframes float3d {
+      0%, 100% { transform: translateY(0px) rotateY(-8deg) rotateX(6deg); }
+      50% { transform: translateY(-7px) rotateY(8deg) rotateX(-4deg); }
+    }
+
+    @keyframes sonarPulse {
+      0% { transform: rotateX(55deg) scale(0.6); opacity: 0.9; }
+      100% { transform: rotateX(55deg) scale(1.65); opacity: 0; }
+    }
+
+    @keyframes shadowScale {
+      0%, 100% { transform: scale(1); opacity: 0.38; }
+      50% { transform: scale(0.76); opacity: 0.2; }
+    }
+
+    /* ---------------- 3D Animated Destination Pin ---------------- */
+    .dest-3d-marker {
+      width: 52px;
+      height: 60px;
+      position: relative;
+      display: flex;
+      align-items: flex-end;
+      justify-content: center;
+      cursor: pointer;
+    }
+
+    .dest-ring {
+      position: absolute;
+      bottom: 0;
+      width: 34px;
+      height: 14px;
+      border-radius: 50%;
+      border: 2.5px solid rgba(225, 29, 72, 0.6);
+      animation: destPulse 1.8s ease-out infinite;
+      pointer-events: none;
+    }
+
+    .dest-pin-svg {
+      position: relative;
+      z-index: 2;
+      margin-bottom: 4px;
+      filter: drop-shadow(0 8px 10px rgba(159, 18, 57, 0.4));
+      animation: pinBounce 2.2s ease-in-out infinite;
+    }
+
+    @keyframes pinBounce {
+      0%, 100% { transform: translateY(0px); }
+      50% { transform: translateY(-6px); }
+    }
+
+    @keyframes destPulse {
+      0% { transform: scale(0.65); opacity: 0.9; }
+      100% { transform: scale(1.6); opacity: 0; }
+    }
+
+    /* ---------------- Destination Popup Prompt ---------------- */
+    .maplibregl-popup-content {
+      border-radius: 16px !important;
+      padding: 14px !important;
+      box-shadow: 0 14px 36px rgba(20, 43, 74, 0.22) !important;
+      border: 1px solid rgba(20, 43, 74, 0.1) !important;
+      min-width: 225px;
+      font-family: Inter, system-ui, -apple-system, sans-serif;
+    }
+
+    .popup-title {
+      font-size: 13px;
+      font-weight: 800;
+      color: var(--navy);
+      margin-bottom: 3px;
+    }
+
+    .popup-sub {
+      font-size: 11px;
+      color: var(--muted);
+      margin-bottom: 11px;
+      line-height: 1.35;
+    }
+
+    .popup-actions {
+      display: flex;
+      gap: 7px;
+    }
+
+    .popup-actions .btn {
+      padding: 8px 10px;
+      font-size: 12px;
+      border-radius: 9px;
+    }
+
+    @media (max-width: 700px) {
+      .coords-pill { display: none; }
+      .nav-banner { top: auto; bottom: 72px; }
+    }
+  </style>
+</head>
+<body>
+  <div id="map"></div>
+
+  <!-- Control Panel -->
+  <aside class="panel">
+    <div class="panel-header">
+      <div class="brand">
+        <span class="brand-dot"></span>
+        <span>CivicEye 3D Map</span>
+      </div>
+      <span class="hint-chip">Click map = Destination</span>
+    </div>
+
+    <!-- FROM -->
+    <div class="input-group">
+      <span class="dot-from" title="From / User Location"></span>
+      <input id="from-input" type="text" placeholder="From (Your location)" autocomplete="off" />
+      <button id="gps-btn" class="icon-btn" type="button" title="Use my GPS location">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2">
+          <circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3"/><circle cx="12" cy="12" r="7"/>
+        </svg>
+      </button>
+      <div class="suggestions" id="from-suggestions"></div>
+    </div>
+
+    <!-- DESTINATION -->
+    <div class="input-group">
+      <span class="dot-dest" title="Destination"></span>
+      <input id="dest-input" type="text" placeholder="Destination (or click the map)" autocomplete="off" />
+      <button id="swap-btn" class="icon-btn" type="button" title="Swap From & Destination">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2">
+          <path d="M7 16V4m0 0L3 8m4-4l4 4M17 8v12m0 0l4-4m-4 4l-4-4"/>
+        </svg>
+      </button>
+      <div class="suggestions" id="dest-suggestions"></div>
+    </div>
+
+    <!-- Mode Switcher -->
+    <div class="mode-row">
+      <button class="mode-btn active" data-mode="driving" type="button">Drive</button>
+      <button class="mode-btn" data-mode="cycling" type="button">Cycle</button>
+      <button class="mode-btn" data-mode="walking" type="button">Walk</button>
+    </div>
+
+    <!-- Primary Actions -->
+    <div class="action-row">
+      <button id="directions-btn" class="btn btn-primary" type="button">Directions</button>
+      <button id="start-btn" class="btn btn-success" type="button">Start</button>
+      <button id="clear-btn" class="btn btn-outline" type="button" style="flex:0.55">Reset</button>
+    </div>
+
+    <!-- Route Info & Turn-by-Turn Steps -->
+    <div class="route-card" id="route-card">
+      <div class="route-metrics">
+        <div>
+          <div class="metric-val" id="route-duration">—</div>
+          <div class="metric-lbl" id="route-mode-label">Estimated Time</div>
+        </div>
+        <div style="text-align:right">
+          <div class="metric-val" id="route-distance">—</div>
+          <div class="metric-lbl">Total Distance</div>
+        </div>
+      </div>
+      <div class="steps-list" id="steps-list"></div>
+    </div>
+  </aside>
+
+  <!-- Active 3D Navigation Banner -->
+  <div class="nav-banner" id="nav-banner">
+    <div class="nav-arrow" id="nav-arrow">↑</div>
+    <div>
+      <div class="nav-instruction" id="nav-instruction">Starting navigation...</div>
+      <div class="nav-meta" id="nav-meta">3D Live Guidance</div>
+    </div>
+    <div class="nav-controls">
+      <button class="nav-ctl-btn" id="pause-btn" type="button">Pause</button>
+      <button class="nav-ctl-btn" id="stop-btn" type="button">Exit</button>
+    </div>
+  </div>
+
+  <!-- Map Style Switcher -->
+  <div class="style-switcher" role="group" aria-label="Map style">
+    <button class="style-btn active" data-style="streets-v2" type="button">Streets</button>
+    <button class="style-btn" data-style="hybrid" type="button">Satellite</button>
+    <button class="style-btn" data-style="topo-v2" type="button">Topo</button>
+    <button class="style-btn" data-style="dataviz-dark" type="button">Dark</button>
+  </div>
+
+  <div class="coords-pill" id="coords">Lat 17.38500 · Lng 78.48670</div>
+  <div class="error-banner" id="error-banner"></div>
+
+  <script>
+    const cfg = window.MAP_CONFIG || {};
+    const apiKey = cfg.MAPTILER_API_KEY;
+    const defaultCenter = cfg.DEFAULT_CENTER || [78.4867, 17.3850]; // [lng, lat]
+
+    const fromInput = document.getElementById("from-input");
+    const destInput = document.getElementById("dest-input");
+    const fromSug = document.getElementById("from-suggestions");
+    const destSug = document.getElementById("dest-suggestions");
+    const routeCard = document.getElementById("route-card");
+    const routeDurationEl = document.getElementById("route-duration");
+    const routeDistanceEl = document.getElementById("route-distance");
+    const routeModeLabel = document.getElementById("route-mode-label");
+    const stepsList = document.getElementById("steps-list");
+    const navBanner = document.getElementById("nav-banner");
+    const navInstruction = document.getElementById("nav-instruction");
+    const navMeta = document.getElementById("nav-meta");
+    const navArrow = document.getElementById("nav-arrow");
+    const pauseBtn = document.getElementById("pause-btn");
+    const coordsPill = document.getElementById("coords");
+    const errorBanner = document.getElementById("error-banner");
+
+    let fromPoint = { lng: 78.4744, lat: 17.3850, label: "Central Point (Drag or GPS)" };
+    let destPoint = { lng: 78.4867, lat: 17.4239, label: "Necklace Road / Hussain Sagar" };
+    let travelMode = "driving";
+    let currentRoute = null;
+    let routeCoords = [];
+    let routeSteps = [];
+    let navAnimId = null;
+    let navProgress = 0;
+    let navPaused = false;
+    let isNavigating = false;
+    let lastHeading = 0;
+    let destPopup = null;
+
+    function showError(msg) {
+      errorBanner.textContent = msg;
+      errorBanner.style.display = "block";
+    }
+    function hideError() {
+      errorBanner.style.display = "none";
+    }
+    function styleUrl(id) {
+      return `https://api.maptiler.com/maps/${id}/style.json?key=${encodeURIComponent(apiKey)}`;
+    }
+
+    const map = new maplibregl.Map({
+      container: "map",
+      style: styleUrl("streets-v2"),
+      center: [78.4805, 17.4045],
+      zoom: 12.6,
+      pitch: 32,
+      bearing: 0,
+      antialias: true,
+    });
+
+    map.addControl(new maplibregl.NavigationControl({ visualizePitch: true }), "top-right");
+    map.addControl(new maplibregl.FullscreenControl(), "top-right");
+    map.addControl(new maplibregl.ScaleControl({ maxWidth: 110, unit: "metric" }), "bottom-right");
+
+    // ------------------------------------------------------------------
+    // Custom 3D Animated User Logo Marker ("From" / Live Navigator)
+    // ------------------------------------------------------------------
+    function create3DUserElement() {
+      const el = document.createElement("div");
+      el.className = "user-3d-marker";
+      el.title = "Your 3D Location (Drag to move From point)";
+      el.innerHTML = `
+        <div class="user-sonar"></div>
+        <div class="user-shadow"></div>
+        <div class="user-heading-cone" id="user-heading-cone">
+          <svg width="68" height="68" viewBox="0 0 68 68">
+            <defs>
+              <linearGradient id="coneGrad" x1="0%" y1="0%" x2="0%" y2="100%">
+                <stop offset="0%" stop-color="#2563EB" stop-opacity="0.58"/>
+                <stop offset="100%" stop-color="#2563EB" stop-opacity="0"/>
+              </linearGradient>
+            </defs>
+            <path d="M34 4 L47 30 L21 30 Z" fill="url(#coneGrad)"/>
+          </svg>
+        </div>
+        <div class="user-3d-avatar">
+          <svg width="48" height="54" viewBox="0 0 48 54" fill="none">
+            <defs>
+              <linearGradient id="shellTop" x1="12" y1="2" x2="36" y2="34" gradientUnits="userSpaceOnUse">
+                <stop offset="0%" stop-color="#60A5FA"/>
+                <stop offset="55%" stop-color="#2563EB"/>
+                <stop offset="100%" stop-color="#142B4A"/>
+              </linearGradient>
+              <linearGradient id="bodyShade" x1="24" y1="28" x2="24" y2="52" gradientUnits="userSpaceOnUse">
+                <stop offset="0%" stop-color="#1E3A8A"/>
+                <stop offset="100%" stop-color="#0F172A"/>
+              </linearGradient>
+              <linearGradient id="glassShine" x1="14" y1="6" x2="28" y2="22" gradientUnits="userSpaceOnUse">
+                <stop offset="0%" stop-color="#FFFFFF" stop-opacity="0.72"/>
+                <stop offset="100%" stop-color="#FFFFFF" stop-opacity="0"/>
+              </linearGradient>
+              <radialGradient id="coreGlow" cx="50%" cy="38%" r="55%">
+                <stop offset="0%" stop-color="#FFFFFF"/>
+                <stop offset="100%" stop-color="#BAE6FD"/>
+              </radialGradient>
+            </defs>
+            <!-- 3D Pedestal Base / Depth Rim -->
+            <ellipse cx="24" cy="46" rx="14" ry="5.5" fill="url(#bodyShade)"/>
+            <ellipse cx="24" cy="44" rx="14" ry="5" fill="#2563EB"/>
+            <ellipse cx="24" cy="44" rx="9" ry="3" fill="#60A5FA" opacity="0.7"/>
+            <!-- 3D Avatar Torso -->
+            <path d="M12 42 C12 31 17 27 24 27 C31 27 36 31 36 42 C36 45 12 45 12 42Z" fill="url(#shellTop)" stroke="#FFFFFF" stroke-width="1.8"/>
+            <!-- 3D Avatar Head Orb -->
+            <circle cx="24" cy="17" r="11.5" fill="url(#shellTop)" stroke="#FFFFFF" stroke-width="2"/>
+            <!-- Glossy Specular Highlight -->
+            <ellipse cx="20" cy="12" rx="6" ry="3.8" fill="url(#glassShine)" transform="rotate(-18 20 12)"/>
+            <!-- Glowing Face Visor / CivicEye Emblem -->
+            <rect x="16" y="14" width="16" height="6.8" rx="3.4" fill="#0A1626"/>
+            <circle cx="20.5" cy="17.4" r="1.9" fill="#34D399"/>
+            <circle cx="27.5" cy="17.4" r="1.9" fill="#34D399"/>
+            <!-- Chest Beacon Dot -->
+            <circle cx="24" cy="35" r="3" fill="url(#coreGlow)"/>
+          </svg>
+        </div>
+      `;
+      return el;
+    }
+
+    // ------------------------------------------------------------------
+    // Custom 3D Animated Destination Pin
+    // ------------------------------------------------------------------
+    function create3DDestElement() {
+      const el = document.createElement("div");
+      el.className = "dest-3d-marker";
+      el.title = "Destination (Click for Directions & Start)";
+      el.innerHTML = `
+        <div class="dest-ring"></div>
+        <svg class="dest-pin-svg" width="44" height="52" viewBox="0 0 44 52" fill="none">
+          <defs>
+            <linearGradient id="destGrad" x1="8" y1="2" x2="36" y2="42" gradientUnits="userSpaceOnUse">
+              <stop offset="0%" stop-color="#FB7185"/>
+              <stop offset="50%" stop-color="#E11D48"/>
+              <stop offset="100%" stop-color="#881337"/>
+            </linearGradient>
+          </defs>
+          <path d="M22 2C11.5 2 3 10.3 3 20.6C3 34.4 22 49.5 22 49.5C22 49.5 41 34.4 41 20.6C41 10.3 32.5 2 22 2Z" fill="url(#destGrad)" stroke="#FFFFFF" stroke-width="2.2"/>
+          <ellipse cx="16" cy="12" rx="5.5" ry="3.2" fill="#FFFFFF" opacity="0.45" transform="rotate(-24 16 12)"/>
+          <circle cx="22" cy="20" r="7.5" fill="#FFFFFF"/>
+          <circle cx="22" cy="20" r="3.6" fill="#E11D48"/>
+        </svg>
+      `;
+      return el;
+    }
+
+    const fromMarker = new maplibregl.Marker({
+      element: create3DUserElement(),
+      draggable: true,
+      anchor: "bottom",
+    })
+      .setLngLat([fromPoint.lng, fromPoint.lat])
+      .addTo(map);
+
+    const destMarkerEl = create3DDestElement();
+    const destMarker = new maplibregl.Marker({
+      element: destMarkerEl,
+      draggable: true,
+      anchor: "bottom",
+    })
+      .setLngLat([destPoint.lng, destPoint.lat])
+      .addTo(map);
+
+    fromInput.value = fromPoint.label;
+    destInput.value = destPoint.label;
+
+    // Open prompt asking for Directions & Start right on the destination marker
+    function openDestinationPrompt() {
+      if (destPopup) destPopup.remove();
+      const wrap = document.createElement("div");
+      wrap.innerHTML = `
+        <div class="popup-title">${escapeHtml(destPoint.label)}</div>
+        <div class="popup-sub">${destPoint.lat.toFixed(5)}, ${destPoint.lng.toFixed(5)}<br/>Want directions from your location?</div>
+        <div class="popup-actions">
+          <button id="pop-dir-btn" class="btn btn-primary" type="button">Directions</button>
+          <button id="pop-start-btn" class="btn btn-success" type="button">Start</button>
+        </div>
+      `;
+      destPopup = new maplibregl.Popup({ offset: 50, closeButton: true, closeOnClick: false })
+        .setLngLat([destPoint.lng, destPoint.lat])
+        .setDOMContent(wrap)
+        .addTo(map);
+
+      wrap.querySelector("#pop-dir-btn").addEventListener("click", async () => {
+        await fetchAndShowRoute({ fit: true });
+      });
+      wrap.querySelector("#pop-start-btn").addEventListener("click", async () => {
+        destPopup.remove();
+        const ok = await fetchAndShowRoute({ fit: false });
+        if (ok) startNavigation();
+      });
+    }
+
+    destMarkerEl.addEventListener("click", (e) => {
+      e.stopPropagation();
+      openDestinationPrompt();
+    });
+
+    fromMarker.on("dragend", () => {
+      const p = fromMarker.getLngLat();
+      fromPoint = { lng: p.lng, lat: p.lat, label: `Custom Start (${p.lat.toFixed(4)}, ${p.lng.toFixed(4)})` };
+      fromInput.value = fromPoint.label;
+      if (currentRoute) fetchAndShowRoute({ fit: false });
+    });
+
+    destMarker.on("dragend", () => {
+      const p = destMarker.getLngLat();
+      destPoint = { lng: p.lng, lat: p.lat, label: `Pinned Destination (${p.lat.toFixed(4)}, ${p.lng.toFixed(4)})` };
+      destInput.value = destPoint.label;
+      openDestinationPrompt();
+      if (currentRoute) fetchAndShowRoute({ fit: false });
+    });
+
+    // Clicking anywhere on the map sets Destination & asks for Directions + Start
+    map.on("click", (e) => {
+      if (isNavigating) return;
+      const { lng, lat } = e.lngLat;
+      destPoint = { lng, lat, label: `Pinned Destination` };
+      destMarker.setLngLat([lng, lat]);
+      destInput.value = `${lat.toFixed(5)}, ${lng.toFixed(5)}`;
+      reverseGeocode(lng, lat).then((name) => {
+        if (name && Math.abs(destPoint.lat - lat) < 0.0001) {
+          destPoint.label = name;
+          destInput.value = name;
+          if (destPopup && destPopup.isOpen()) openDestinationPrompt();
+        }
+      });
+      openDestinationPrompt();
+    });
+
+    map.on("move", () => {
+      const c = map.getCenter();
+      coordsPill.textContent = `Lat ${c.lat.toFixed(5)} · Lng ${c.lng.toFixed(5)}`;
+    });
+
+    // ------------------------------------------------------------------
+    // Route Layer Helpers (re-applied cleanly after style switches)
+    // ------------------------------------------------------------------
+    function ensureRouteLayers() {
+      if (!currentRoute) return;
+      const geojson = {
+        type: "Feature",
+        geometry: currentRoute.geometry,
+        properties: {},
+      };
+      if (map.getSource("ce-route")) {
+        map.getSource("ce-route").setData(geojson);
+        return;
+      }
+      map.addSource("ce-route", { type: "geojson", data: geojson });
+      map.addLayer({
+        id: "ce-route-casing",
+        type: "line",
+        source: "ce-route",
+        layout: { "line-join": "round", "line-cap": "round" },
+        paint: {
+          "line-color": "#142B4A",
+          "line-width": 11,
+          "line-opacity": 0.25,
+        },
+      });
+      map.addLayer({
+        id: "ce-route-line",
+        type: "line",
+        source: "ce-route",
+        layout: { "line-join": "round", "line-cap": "round" },
+        paint: {
+          "line-color": isNavigating ? "#16A36A" : "#2563EB",
+          "line-width": 6,
+          "line-opacity": 0.95,
+        },
+      });
+    }
+
+    function clearRouteLayers() {
+      stopNavigation();
+      currentRoute = null;
+      routeCoords = [];
+      routeSteps = [];
+      routeCard.classList.remove("open");
+      if (map.getLayer("ce-route-line")) map.removeLayer("ce-route-line");
+      if (map.getLayer("ce-route-casing")) map.removeLayer("ce-route-casing");
+      if (map.getSource("ce-route")) map.removeSource("ce-route");
+    }
+
+    // ------------------------------------------------------------------
+    // OSRM Turn-by-Turn Routing API
+    // ------------------------------------------------------------------
+    async function fetchAndShowRoute({ fit = true } = {}) {
+      hideError();
+      const profile = travelMode === "walking" ? "foot" : travelMode === "cycling" ? "bike" : "driving";
+      const url =
+        `https://router.project-osrm.org/route/v1/${profile}/` +
+        `${fromPoint.lng},${fromPoint.lat};${destPoint.lng},${destPoint.lat}` +
+        `?overview=full&geometries=geojson&steps=true`;
+
+      try {
+        const res = await fetch(url);
+        if (!res.ok) throw new Error(`Routing service returned ${res.status}`);
+        const data = await res.json();
+        if (!data.routes || !data.routes.length) throw new Error("No drivable route found between these points.");
+
+        currentRoute = data.routes[0];
+        routeCoords = currentRoute.geometry.coordinates;
+        routeSteps = (currentRoute.legs || []).flatMap((leg) => leg.steps || []);
+
+        ensureRouteLayers();
+        renderRouteSummary();
+
+        if (fit && routeCoords.length >= 2) {
+          const bounds = routeCoords.reduce(
+            (b, c) => b.extend(c),
+            new maplibregl.LngLatBounds(routeCoords[0], routeCoords[0])
+          );
+          map.fitBounds(bounds, { padding: { top: 90, right: 70, bottom: 90, left: 400 }, pitch: 40, duration: 900 });
+        }
+        return true;
+      } catch (err) {
+        showError(`Directions error: ${err.message}`);
+        return false;
+      }
+    }
+
+    function formatDuration(seconds) {
+      if (seconds < 60) return `${Math.round(seconds)} sec`;
+      const mins = Math.round(seconds / 60);
+      if (mins < 60) return `${mins} min`;
+      const hrs = Math.floor(mins / 60);
+      const rem = mins % 60;
+      return `${hrs}h ${rem}m`;
+    }
+
+    function formatDistance(meters) {
+      if (meters < 1000) return `${Math.round(meters)} m`;
+      return `${(meters / 1000).toFixed(2)} km`;
+    }
+
+    function stepInstruction(step) {
+      const m = step.maneuver || {};
+      const type = m.type || "continue";
+      const mod = m.modifier ? ` ${m.modifier}` : "";
+      const road = step.name ? ` onto ${step.name}` : "";
+      if (type === "depart") return `Head${mod}${road || " toward destination"}`;
+      if (type === "arrive") return "Arrive at your destination";
+      if (type === "roundabout") return `Take roundabout${road}`;
+      if (type === "turn") return `Turn${mod}${road}`;
+      return `${capitalize(type)}${mod}${road}`;
+    }
+
+    function stepArrow(step) {
+      const mod = step?.maneuver?.modifier || "";
+      if (step?.maneuver?.type === "arrive") return "★";
+      if (mod.includes("left")) return "↰";
+      if (mod.includes("right")) return "↱";
+      if (mod.includes("uturn")) return "↶";
+      return "↑";
+    }
+
+    function capitalize(s) {
+      return s.charAt(0).toUpperCase() + s.slice(1);
+    }
+
+    function escapeHtml(s) {
+      return String(s).replace(/[&<>"']/g, (c) => ({ "&":"&amp;", "<":"&lt;", ">":"&gt;", '"':"&quot;", "'":"&#39;" }[c]));
+    }
+
+    function renderRouteSummary(activeStepIdx = -1) {
+      routeDurationEl.textContent = formatDuration(currentRoute.duration);
+      routeDistanceEl.textContent = formatDistance(currentRoute.distance);
+      routeModeLabel.textContent = `${capitalize(travelMode)} ETA`;
+      routeCard.classList.add("open");
+
+      stepsList.innerHTML = routeSteps
+        .map((st, idx) => `
+          <div class="step-item ${idx === activeStepIdx ? "active" : ""}">
+            <span class="step-num">${idx + 1}</span>
+            <div>
+              <span>${escapeHtml(stepInstruction(st))}</span>
+              <span class="step-dist">${formatDistance(st.distance)}</span>
+            </div>
+          </div>
+        `)
+        .join("");
+    }
+
+    // ------------------------------------------------------------------
+    // Live 3D Animated Navigation ("Start")
+    // ------------------------------------------------------------------
+    function calcBearing(a, b) {
+      const toRad = Math.PI / 180;
+      const dLng = (b[0] - a[0]) * toRad;
+      const lat1 = a[1] * toRad;
+      const lat2 = b[1] * toRad;
+      const y = Math.sin(dLng) * Math.cos(lat2);
+      const x = Math.cos(lat1) * Math.sin(lat2) - Math.sin(lat1) * Math.cos(lat2) * Math.cos(dLng);
+      return ((Math.atan2(y, x) * 180) / Math.PI + 360) % 360;
+    }
+
+    function startNavigation() {
+      if (!routeCoords || routeCoords.length < 2) return;
+      if (navAnimId) cancelAnimationFrame(navAnimId);
+      isNavigating = true;
+      navPaused = false;
+      navProgress = 0;
+      pauseBtn.textContent = "Pause";
+      navBanner.classList.add("open");
+
+      if (map.getLayer("ce-route-line")) {
+        map.setPaintProperty("ce-route-line", "line-color", "#16A36A");
+      }
+
+      const speedPerSec = travelMode === "walking" ? 0.028 : travelMode === "cycling" ? 0.045 : 0.07;
+      let lastTime = performance.now();
+
+      function tick(now) {
+        if (!isNavigating) return;
+        const dt = Math.min(0.1, (now - lastTime) / 1000);
+        lastTime = now;
+
+        if (!navPaused) {
+          navProgress = Math.min(1, navProgress + dt * speedPerSec);
+        }
+
+        const totalSegs = routeCoords.length - 1;
+        const scaled = navProgress * totalSegs;
+        const idx = Math.min(totalSegs - 1, Math.floor(scaled));
+        const frac = scaled - idx;
+        const a = routeCoords[idx];
+        const b = routeCoords[idx + 1];
+        const lng = a[0] + (b[0] - a[0]) * frac;
+        const lat = a[1] + (b[1] - a[1]) * frac;
+        const bearing = calcBearing(a, b);
+        lastHeading = bearing;
+
+        fromMarker.setLngLat([lng, lat]);
+        const cone = document.getElementById("user-heading-cone");
+        if (cone) cone.style.transform = `rotate(${bearing - map.getBearing()}deg)`;
+
+        const stepIdx = Math.min(routeSteps.length - 1, Math.floor(navProgress * routeSteps.length));
+        const curStep = routeSteps[stepIdx];
+        if (curStep) {
+          navArrow.textContent = stepArrow(curStep);
+          navInstruction.textContent = stepInstruction(curStep);
+          const remDist = currentRoute.distance * (1 - navProgress);
+          const remDur = currentRoute.duration * (1 - navProgress);
+          navMeta.textContent = `${formatDistance(remDist)} remaining · ${formatDuration(remDur)} left`;
+          renderRouteSummary(stepIdx);
+        }
+
+        map.easeTo({
+          center: [lng, lat],
+          pitch: 58,
+          zoom: Math.max(map.getZoom(), 15.8),
+          bearing,
+          duration: 120,
+          easing: (t) => t,
+        });
+
+        if (navProgress >= 1) {
+          navArrow.textContent = "★";
+          navInstruction.textContent = "You have arrived at your destination!";
+          navMeta.textContent = "Navigation complete";
+          pauseBtn.textContent = "Replay";
+          return;
+        }
+        navAnimId = requestAnimationFrame(tick);
+      }
+
+      navAnimId = requestAnimationFrame(tick);
+    }
+
+    function stopNavigation() {
+      isNavigating = false;
+      navPaused = false;
+      if (navAnimId) {
+        cancelAnimationFrame(navAnimId);
+        navAnimId = null;
+      }
+      navBanner.classList.remove("open");
+      fromMarker.setLngLat([fromPoint.lng, fromPoint.lat]);
+      if (map.getLayer("ce-route-line")) {
+        map.setPaintProperty("ce-route-line", "line-color", "#2563EB");
+      }
+      map.easeTo({ pitch: 32, bearing: 0, duration: 500 });
+    }
+
+    pauseBtn.addEventListener("click", () => {
+      if (navProgress >= 1) {
+        startNavigation();
+        return;
+      }
+      navPaused = !navPaused;
+      pauseBtn.textContent = navPaused ? "Resume" : "Pause";
+    });
+    document.getElementById("stop-btn").addEventListener("click", stopNavigation);
+
+    // ------------------------------------------------------------------
+    // MapTiler Geocoding Autocomplete (From & Destination)
+    // ------------------------------------------------------------------
+    async function geocode(query) {
+      if (!query || query.trim().length < 2) return [];
+      const url = `https://api.maptiler.com/geocoding/${encodeURIComponent(query)}.json?key=${encodeURIComponent(apiKey)}&limit=5&proximity=${fromPoint.lng},${fromPoint.lat}`;
+      const res = await fetch(url);
+      if (!res.ok) return [];
+      const data = await res.json();
+      return data.features || [];
+    }
+
+    async function reverseGeocode(lng, lat) {
+      try {
+        const url = `https://api.maptiler.com/geocoding/${lng},${lat}.json?key=${encodeURIComponent(apiKey)}&limit=1`;
+        const res = await fetch(url);
+        if (!res.ok) return null;
+        const data = await res.json();
+        return data.features?.[0]?.place_name || data.features?.[0]?.text || null;
+      } catch {
+        return null;
+      }
+    }
+
+    function wireAutocomplete(inputEl, sugEl, onPick) {
+      let timer = null;
+      inputEl.addEventListener("input", () => {
+        clearTimeout(timer);
+        timer = setTimeout(async () => {
+          const features = await geocode(inputEl.value);
+          if (!features.length) {
+            sugEl.classList.remove("open");
+            return;
+          }
+          sugEl.innerHTML = features
+            .map(
+              (f, idx) => `
+                <button class="suggestion-item" type="button" data-idx="${idx}">
+                  <span class="suggestion-name">${escapeHtml(f.text || f.place_name)}</span>
+                  <span class="suggestion-sub">${escapeHtml(f.place_name || "")}</span>
+                </button>
+              `
+            )
+            .join("");
+          sugEl.classList.add("open");
+          sugEl.querySelectorAll(".suggestion-item").forEach((btn) => {
+            btn.addEventListener("click", () => {
+              const f = features[Number(btn.dataset.idx)];
+              sugEl.classList.remove("open");
+              onPick({ lng: f.center[0], lat: f.center[1], label: f.place_name || f.text });
+            });
+          });
+        }, 260);
+      });
+      document.addEventListener("click", (e) => {
+        if (!inputEl.contains(e.target) && !sugEl.contains(e.target)) {
+          sugEl.classList.remove("open");
+        }
+      });
+    }
+
+    wireAutocomplete(fromInput, fromSug, (pt) => {
+      fromPoint = pt;
+      fromInput.value = pt.label;
+      fromMarker.setLngLat([pt.lng, pt.lat]);
+      map.flyTo({ center: [pt.lng, pt.lat], zoom: 13.5 });
+      if (currentRoute) fetchAndShowRoute({ fit: true });
+    });
+
+    wireAutocomplete(destInput, destSug, (pt) => {
+      destPoint = pt;
+      destInput.value = pt.label;
+      destMarker.setLngLat([pt.lng, pt.lat]);
+      map.flyTo({ center: [pt.lng, pt.lat], zoom: 14 });
+      openDestinationPrompt();
+    });
+
+    // ------------------------------------------------------------------
+    // Buttons & Events
+    // ------------------------------------------------------------------
+    document.getElementById("gps-btn").addEventListener("click", () => {
+      if (!navigator.geolocation) {
+        showError("Geolocation is not supported in this browser.");
+        return;
+      }
+      navigator.geolocation.getCurrentPosition(
+        async (pos) => {
+          hideError();
+          const { latitude: lat, longitude: lng } = pos.coords;
+          fromPoint = { lng, lat, label: "My Live GPS Location" };
+          fromInput.value = fromPoint.label;
+          fromMarker.setLngLat([lng, lat]);
+          map.flyTo({ center: [lng, lat], zoom: 14.5, pitch: 40 });
+          const name = await reverseGeocode(lng, lat);
+          if (name) {
+            fromPoint.label = name;
+            fromInput.value = name;
+          }
+          if (currentRoute) fetchAndShowRoute({ fit: true });
+        },
+        () => showError("Location permission denied. Drag the 3D user icon or search a From location.")
+      );
+    });
+
+    document.getElementById("swap-btn").addEventListener("click", () => {
+      const tmp = fromPoint;
+      fromPoint = destPoint;
+      destPoint = tmp;
+      fromInput.value = fromPoint.label;
+      destInput.value = destPoint.label;
+      fromMarker.setLngLat([fromPoint.lng, fromPoint.lat]);
+      destMarker.setLngLat([destPoint.lng, destPoint.lat]);
+      if (currentRoute) fetchAndShowRoute({ fit: true });
+    });
+
+    document.querySelectorAll(".mode-btn").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        document.querySelectorAll(".mode-btn").forEach((b) => b.classList.remove("active"));
+        btn.classList.add("active");
+        travelMode = btn.dataset.mode;
+        if (currentRoute) fetchAndShowRoute({ fit: false });
+      });
+    });
+
+    document.getElementById("directions-btn").addEventListener("click", () => fetchAndShowRoute({ fit: true }));
+    document.getElementById("start-btn").addEventListener("click", async () => {
+      if (destPopup) destPopup.remove();
+      const ok = currentRoute ? true : await fetchAndShowRoute({ fit: false });
+      if (ok) startNavigation();
+    });
+    document.getElementById("clear-btn").addEventListener("click", () => {
+      clearRouteLayers();
+      if (destPopup) destPopup.remove();
+      hideError();
+    });
+
+    document.querySelectorAll(".style-btn").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        document.querySelectorAll(".style-btn").forEach((b) => b.classList.remove("active"));
+        btn.classList.add("active");
+        map.once("style.load", () => ensureRouteLayers());
+        map.setStyle(styleUrl(btn.dataset.style));
+      });
+    });
+
+    map.on("load", () => {
+      // Open the destination prompt immediately so the user sees the flow right away!
+      openDestinationPrompt();
+    });
+    map.on("error", (e) => {
+      const msg = e?.error?.message || "";
+      if (msg.includes("401") || msg.includes("403")) {
+        showError("MapTiler rejected the key (401/403). Add http://127.0.0.1:3000 to allowed origins in MapTiler Cloud.");
+      }
+    });
+  </script>
+</body>
+</html>
