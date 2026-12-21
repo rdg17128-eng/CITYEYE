@@ -294,7 +294,7 @@
     .legend-row { display: flex; align-items: center; gap: 7px; color: var(--ink); font-weight: 500; }
     .legend-bar { width: 22px; height: 5px; border-radius: 999px; }
 
-    /* ---------------- Route Summary & Steps ---------------- */
+    /* ---------------- Route Summary, Multiple Route Picker & Steps ---------------- */
     .route-card {
       display: none;
       flex-direction: column;
@@ -303,6 +303,83 @@
       border-top: 1px solid #e2e8f0;
     }
     .route-card.open { display: flex; }
+
+    .routes-picker {
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+
+    .route-option {
+      width: 100%;
+      border: 1.5px solid #e2e8f0;
+      background: #f8fafc;
+      border-radius: 12px;
+      padding: 9px 11px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      cursor: pointer;
+      text-align: left;
+      transition: all 0.15s;
+    }
+    .route-option:hover {
+      border-color: rgba(37, 99, 235, 0.5);
+      background: #eff6ff;
+    }
+    .route-option.selected {
+      border-color: var(--blue);
+      background: linear-gradient(135deg, #eff6ff, #ecfdf5);
+      box-shadow: 0 3px 12px rgba(37, 99, 235, 0.14);
+    }
+    .route-opt-left { display: flex; flex-direction: column; gap: 2px; }
+    .route-opt-title {
+      font-size: 12px;
+      font-weight: 800;
+      color: var(--navy);
+      display: flex;
+      align-items: center;
+      gap: 6px;
+    }
+    .route-opt-badge {
+      font-size: 9px;
+      font-weight: 800;
+      text-transform: uppercase;
+      padding: 2px 6px;
+      border-radius: 999px;
+      background: #dcfce7;
+      color: #166534;
+    }
+    .route-opt-sub { font-size: 11px; color: var(--muted); font-weight: 500; }
+    .route-opt-right { text-align: right; }
+    .route-opt-time { font-size: 15px; font-weight: 800; color: var(--navy); }
+    .route-opt-km { font-size: 11px; font-weight: 700; color: var(--blue); }
+
+    .route-pill-marker {
+      background: rgba(255, 255, 255, 0.96);
+      color: var(--navy);
+      border: 1.5px solid #cbd5e1;
+      border-radius: 999px;
+      padding: 4px 9px;
+      font-size: 11px;
+      font-weight: 700;
+      box-shadow: 0 6px 16px rgba(20, 43, 74, 0.18);
+      cursor: pointer;
+      white-space: nowrap;
+      transition: transform 0.12s, background 0.12s;
+    }
+    .route-pill-marker:hover { transform: scale(1.06); }
+    .route-pill-marker.selected {
+      background: var(--blue);
+      color: #fff;
+      border-color: #fff;
+    }
+    .route-pill-marker.navigating {
+      background: var(--green);
+      color: #fff;
+      border-color: #fff;
+    }
 
     .route-metrics {
       display: flex;
@@ -474,47 +551,61 @@
       box-shadow: 0 8px 24px rgba(0,0,0,0.12);
     }
 
-    /* ---------------- 3D Animated User Logo Marker ---------------- */
+    /* ---------------- NEW 3D Animated User Navigator Icon (Hover Compass Core) ---------------- */
     .user-3d-marker {
-      width: 68px;
-      height: 68px;
+      width: 72px;
+      height: 72px;
       position: relative;
       display: flex;
       align-items: center;
       justify-content: center;
       cursor: grab;
-      perspective: 420px;
+      perspective: 460px;
     }
     .user-3d-marker:active { cursor: grabbing; }
     .user-sonar {
       position: absolute;
-      width: 54px;
-      height: 54px;
+      width: 58px;
+      height: 58px;
       border-radius: 50%;
-      background: radial-gradient(circle, rgba(37, 99, 235, 0.42) 0%, rgba(37, 99, 235, 0) 70%);
+      border: 2px solid rgba(16, 185, 129, 0.55);
+      background: radial-gradient(circle, rgba(16, 185, 129, 0.25) 0%, rgba(16, 185, 129, 0) 70%);
       animation: sonarPulse 2s ease-out infinite;
-      transform: rotateX(55deg);
-      bottom: 2px;
+      transform: rotateX(58deg);
+      bottom: 3px;
       pointer-events: none;
     }
     .user-shadow {
       position: absolute;
-      width: 32px;
+      width: 34px;
       height: 12px;
       border-radius: 50%;
-      background: rgba(15, 23, 42, 0.34);
+      background: rgba(15, 23, 42, 0.36);
       filter: blur(4px);
       bottom: 8px;
-      animation: shadowScale 2.4s ease-in-out infinite;
+      animation: shadowScale 2.2s ease-in-out infinite;
+      pointer-events: none;
+    }
+    .user-orbit-ring {
+      position: absolute;
+      width: 54px;
+      height: 54px;
+      border-radius: 50%;
+      border: 2px dashed rgba(37, 99, 235, 0.65);
+      border-top-color: #10b981;
+      border-right-color: transparent;
+      animation: orbitSpin 3.6s linear infinite;
+      transform: rotateX(58deg);
+      bottom: 5px;
       pointer-events: none;
     }
     .user-3d-avatar {
       position: relative;
-      width: 48px;
-      height: 54px;
+      width: 52px;
+      height: 56px;
       transform-style: preserve-3d;
-      animation: float3d 2.4s ease-in-out infinite;
-      filter: drop-shadow(0 8px 10px rgba(20, 43, 74, 0.38));
+      animation: hoverCore 2.2s ease-in-out infinite;
+      filter: drop-shadow(0 10px 12px rgba(10, 22, 38, 0.4));
     }
     .user-heading-cone {
       position: absolute;
@@ -525,17 +616,21 @@
       transition: transform 0.25s linear;
       pointer-events: none;
     }
-    @keyframes float3d {
-      0%, 100% { transform: translateY(0px) rotateY(-8deg) rotateX(6deg); }
-      50% { transform: translateY(-7px) rotateY(8deg) rotateX(-4deg); }
+    @keyframes hoverCore {
+      0%, 100% { transform: translateY(0px) rotateX(10deg) rotateZ(-3deg); }
+      50% { transform: translateY(-7px) rotateX(-4deg) rotateZ(3deg); }
+    }
+    @keyframes orbitSpin {
+      0% { transform: rotateX(58deg) rotateZ(0deg); }
+      100% { transform: rotateX(58deg) rotateZ(360deg); }
     }
     @keyframes sonarPulse {
-      0% { transform: rotateX(55deg) scale(0.6); opacity: 0.9; }
-      100% { transform: rotateX(55deg) scale(1.65); opacity: 0; }
+      0% { transform: rotateX(58deg) scale(0.65); opacity: 0.9; }
+      100% { transform: rotateX(58deg) scale(1.6); opacity: 0; }
     }
     @keyframes shadowScale {
       0%, 100% { transform: scale(1); opacity: 0.38; }
-      50% { transform: scale(0.76); opacity: 0.2; }
+      50% { transform: scale(0.74); opacity: 0.2; }
     }
 
     /* ---------------- 3D Animated Destination Pin ---------------- */
@@ -665,8 +760,10 @@
       <button id="clear-btn" class="btn btn-outline" type="button" style="flex:0.55">Reset</button>
     </div>
 
-    <!-- Route Info & Steps -->
+    <!-- Route Info, Multiple Route Options & Steps -->
     <div class="route-card" id="route-card">
+      <div class="metric-lbl" id="routes-heading" style="text-transform:uppercase;letter-spacing:0.04em;font-size:10px;">Select a Route</div>
+      <div class="routes-picker" id="routes-picker"></div>
       <div class="route-metrics">
         <div>
           <div class="metric-val" id="route-duration">—</div>
@@ -674,7 +771,7 @@
         </div>
         <div style="text-align:right">
           <div class="metric-val" id="route-distance">—</div>
-          <div class="metric-lbl">Total Distance</div>
+          <div class="metric-lbl">Kilometres</div>
         </div>
       </div>
       <div class="steps-list" id="steps-list"></div>
@@ -747,6 +844,8 @@
     const fromSug = document.getElementById("from-suggestions");
     const destSug = document.getElementById("dest-suggestions");
     const routeCard = document.getElementById("route-card");
+    const routesPicker = document.getElementById("routes-picker");
+    const routesHeading = document.getElementById("routes-heading");
     const routeDurationEl = document.getElementById("route-duration");
     const routeDistanceEl = document.getElementById("route-distance");
     const routeModeLabel = document.getElementById("route-mode-label");
@@ -763,6 +862,9 @@
     let fromPoint = { lng: 78.4744, lat: 17.3850, label: "Central Point (Drag or GPS)" };
     let destPoint = { lng: 78.4867, lat: 17.4239, label: "Necklace Road / Hussain Sagar" };
     let travelMode = "driving";
+    let allRoutes = [];
+    let selectedRouteIdx = 0;
+    let routePillMarkers = [];
     let currentRoute = null;
     let routeCoords = [];
     let routeSteps = [];
@@ -885,57 +987,62 @@
     map.addControl(new maplibregl.ScaleControl({ maxWidth: 110, unit: "metric" }), "bottom-right");
 
     // ------------------------------------------------------------------
-    // 3D Animated User Logo Marker
+    // NEW 3D Animated User Navigator Icon (Hover Compass / Cyber Arrow)
     // ------------------------------------------------------------------
     function create3DUserElement() {
       const el = document.createElement("div");
       el.className = "user-3d-marker";
-      el.title = "Your 3D Location (Moves only when you physically move or drag)";
+      el.title = "Your 3D Navigator (Moves only when you physically move or drag)";
       el.innerHTML = `
         <div class="user-sonar"></div>
+        <div class="user-orbit-ring"></div>
         <div class="user-shadow"></div>
         <div class="user-heading-cone" id="user-heading-cone">
-          <svg width="68" height="68" viewBox="0 0 68 68">
+          <svg width="72" height="72" viewBox="0 0 72 72">
             <defs>
-              <linearGradient id="coneGrad" x1="0%" y1="0%" x2="0%" y2="100%">
-                <stop offset="0%" stop-color="#2563EB" stop-opacity="0.58"/>
-                <stop offset="100%" stop-color="#2563EB" stop-opacity="0"/>
+              <linearGradient id="coneGradNew" x1="0%" y1="0%" x2="0%" y2="100%">
+                <stop offset="0%" stop-color="#10B981" stop-opacity="0.65"/>
+                <stop offset="100%" stop-color="#10B981" stop-opacity="0"/>
               </linearGradient>
             </defs>
-            <path d="M34 4 L47 30 L21 30 Z" fill="url(#coneGrad)"/>
+            <path d="M36 2 L50 32 L22 32 Z" fill="url(#coneGradNew)"/>
           </svg>
         </div>
         <div class="user-3d-avatar">
-          <svg width="48" height="54" viewBox="0 0 48 54" fill="none">
+          <svg width="52" height="56" viewBox="0 0 52 56" fill="none">
             <defs>
-              <linearGradient id="shellTop" x1="12" y1="2" x2="36" y2="34" gradientUnits="userSpaceOnUse">
-                <stop offset="0%" stop-color="#60A5FA"/>
-                <stop offset="55%" stop-color="#2563EB"/>
+              <linearGradient id="discTop" x1="10" y1="6" x2="42" y2="42" gradientUnits="userSpaceOnUse">
+                <stop offset="0%" stop-color="#FFFFFF"/>
+                <stop offset="48%" stop-color="#E2E8F0"/>
+                <stop offset="100%" stop-color="#94A3B8"/>
+              </linearGradient>
+              <linearGradient id="discRim" x1="26" y1="22" x2="26" y2="48" gradientUnits="userSpaceOnUse">
+                <stop offset="0%" stop-color="#1E3A8A"/>
+                <stop offset="100%" stop-color="#0A1626"/>
+              </linearGradient>
+              <linearGradient id="arrowCore" x1="26" y1="8" x2="26" y2="34" gradientUnits="userSpaceOnUse">
+                <stop offset="0%" stop-color="#34D399"/>
+                <stop offset="55%" stop-color="#059669"/>
                 <stop offset="100%" stop-color="#142B4A"/>
               </linearGradient>
-              <linearGradient id="bodyShade" x1="24" y1="28" x2="24" y2="52" gradientUnits="userSpaceOnUse">
-                <stop offset="0%" stop-color="#1E3A8A"/>
-                <stop offset="100%" stop-color="#0F172A"/>
+              <linearGradient id="arrowShade" x1="16" y1="14" x2="26" y2="34" gradientUnits="userSpaceOnUse">
+                <stop offset="0%" stop-color="#60A5FA"/>
+                <stop offset="100%" stop-color="#2563EB"/>
               </linearGradient>
-              <linearGradient id="glassShine" x1="14" y1="6" x2="28" y2="22" gradientUnits="userSpaceOnUse">
-                <stop offset="0%" stop-color="#FFFFFF" stop-opacity="0.72"/>
-                <stop offset="100%" stop-color="#FFFFFF" stop-opacity="0"/>
-              </linearGradient>
-              <radialGradient id="coreGlow" cx="50%" cy="38%" r="55%">
-                <stop offset="0%" stop-color="#FFFFFF"/>
-                <stop offset="100%" stop-color="#BAE6FD"/>
-              </radialGradient>
             </defs>
-            <ellipse cx="24" cy="46" rx="14" ry="5.5" fill="url(#bodyShade)"/>
-            <ellipse cx="24" cy="44" rx="14" ry="5" fill="#2563EB"/>
-            <ellipse cx="24" cy="44" rx="9" ry="3" fill="#60A5FA" opacity="0.7"/>
-            <path d="M12 42 C12 31 17 27 24 27 C31 27 36 31 36 42 C36 45 12 45 12 42Z" fill="url(#shellTop)" stroke="#FFFFFF" stroke-width="1.8"/>
-            <circle cx="24" cy="17" r="11.5" fill="url(#shellTop)" stroke="#FFFFFF" stroke-width="2"/>
-            <ellipse cx="20" cy="12" rx="6" ry="3.8" fill="url(#glassShine)" transform="rotate(-18 20 12)"/>
-            <rect x="16" y="14" width="16" height="6.8" rx="3.4" fill="#0A1626"/>
-            <circle cx="20.5" cy="17.4" r="1.9" fill="#34D399"/>
-            <circle cx="27.5" cy="17.4" r="1.9" fill="#34D399"/>
-            <circle cx="24" cy="35" r="3" fill="url(#coreGlow)"/>
+            <!-- Lower 3D Pedestal Rim -->
+            <ellipse cx="26" cy="36" rx="18" ry="12" fill="url(#discRim)"/>
+            <!-- Glossy Metallic Body -->
+            <ellipse cx="26" cy="31" rx="18" ry="12" fill="url(#discTop)" stroke="#142B4A" stroke-width="1.8"/>
+            <!-- Inner Dark Radar Ring -->
+            <ellipse cx="26" cy="31" rx="13" ry="8.4" fill="#0F2138"/>
+            <!-- 3D Faceted Navigation Chevron (Left Face + Right Face) -->
+            <path d="M26 7 L14 33 L26 27.5 Z" fill="url(#arrowShade)" stroke="#FFFFFF" stroke-width="1.2" stroke-linejoin="round"/>
+            <path d="M26 7 L38 33 L26 27.5 Z" fill="url(#arrowCore)" stroke="#FFFFFF" stroke-width="1.2" stroke-linejoin="round"/>
+            <!-- Top Specular Spark -->
+            <circle cx="26" cy="13" r="2.2" fill="#FFFFFF"/>
+            <!-- Center Emerald Core -->
+            <circle cx="26" cy="27.5" r="2.6" fill="#34D399" stroke="#FFFFFF" stroke-width="1"/>
           </svg>
         </div>
       `;
@@ -1078,34 +1185,132 @@
     }
 
     // ------------------------------------------------------------------
-    // Route + Traffic + 3D Buildings Layers
+    // Multiple Routes + Traffic + 3D Buildings Layers
     // ------------------------------------------------------------------
+    let routeLayerClickBound = false;
+
+    function clearRoutePillMarkers() {
+      routePillMarkers.forEach((m) => m.remove());
+      routePillMarkers = [];
+    }
+
     function ensureRouteLayers() {
-      if (!currentRoute) return;
-      const geojson = { type: "Feature", geometry: currentRoute.geometry, properties: {} };
-      if (map.getSource("ce-route")) {
-        map.getSource("ce-route").setData(geojson);
-        return;
-      }
-      map.addSource("ce-route", { type: "geojson", data: geojson });
-      map.addLayer({
-        id: "ce-route-casing",
-        type: "line",
-        source: "ce-route",
-        layout: { "line-join": "round", "line-cap": "round" },
-        paint: { "line-color": "#142B4A", "line-width": 11, "line-opacity": 0.25 },
-      });
-      map.addLayer({
-        id: "ce-route-line",
-        type: "line",
-        source: "ce-route",
-        layout: { "line-join": "round", "line-cap": "round" },
-        paint: {
-          "line-color": isTracking ? "#16A36A" : "#2563EB",
-          "line-width": 6,
-          "line-opacity": 0.95,
+      clearRoutePillMarkers();
+      if (!allRoutes.length) return;
+
+      const features = allRoutes.map((r, idx) => ({
+        type: "Feature",
+        properties: {
+          idx,
+          selected: idx === selectedRouteIdx ? 1 : 0,
+          duration: r.duration,
+          distance: r.distance,
         },
+        geometry: r.geometry,
+      }));
+      const geojson = { type: "FeatureCollection", features };
+
+      if (!map.getSource("ce-route")) {
+        map.addSource("ce-route", { type: "geojson", data: geojson });
+        // Alternative (unselected) routes drawn underneath
+        map.addLayer({
+          id: "ce-route-alt-casing",
+          type: "line",
+          source: "ce-route",
+          filter: ["==", ["get", "selected"], 0],
+          layout: { "line-join": "round", "line-cap": "round" },
+          paint: { "line-color": "#1e293b", "line-width": 8, "line-opacity": 0.25 },
+        });
+        map.addLayer({
+          id: "ce-route-alt-line",
+          type: "line",
+          source: "ce-route",
+          filter: ["==", ["get", "selected"], 0],
+          layout: { "line-join": "round", "line-cap": "round" },
+          paint: { "line-color": "#64748b", "line-width": 5, "line-opacity": 0.85 },
+        });
+        // Selected active route drawn on top
+        map.addLayer({
+          id: "ce-route-casing",
+          type: "line",
+          source: "ce-route",
+          filter: ["==", ["get", "selected"], 1],
+          layout: { "line-join": "round", "line-cap": "round" },
+          paint: { "line-color": "#142B4A", "line-width": 12, "line-opacity": 0.28 },
+        });
+        map.addLayer({
+          id: "ce-route-line",
+          type: "line",
+          source: "ce-route",
+          filter: ["==", ["get", "selected"], 1],
+          layout: { "line-join": "round", "line-cap": "round" },
+          paint: {
+            "line-color": isTracking ? "#16A36A" : "#2563EB",
+            "line-width": 6.5,
+            "line-opacity": 0.96,
+          },
+        });
+        if (!routeLayerClickBound) {
+          routeLayerClickBound = true;
+          map.on("click", "ce-route-alt-line", (e) => {
+            const idx = e.features?.[0]?.properties?.idx;
+            if (typeof idx === "number") selectRoute(idx, { fit: false });
+          });
+          map.on("mouseenter", "ce-route-alt-line", () => { map.getCanvas().style.cursor = "pointer"; });
+          map.on("mouseleave", "ce-route-alt-line", () => { map.getCanvas().style.cursor = ""; });
+        }
+      } else {
+        map.getSource("ce-route").setData(geojson);
+        if (map.getLayer("ce-route-line")) {
+          map.setPaintProperty("ce-route-line", "line-color", isTracking ? "#16A36A" : "#2563EB");
+        }
+      }
+
+      // Add clickable floating time + km pill at the midpoint of each route!
+      allRoutes.forEach((r, idx) => {
+        const coords = r.geometry?.coordinates || [];
+        if (!coords.length) return;
+        const mid = coords[Math.floor(coords.length * (0.42 + (idx * 0.08))) % coords.length];
+        const el = document.createElement("div");
+        const isSel = idx === selectedRouteIdx;
+        el.className = `route-pill-marker${isSel ? (isTracking ? " navigating" : " selected") : ""}`;
+        el.textContent = `${formatDuration(r.duration)} · ${formatDistance(r.distance)}`;
+        el.title = `Select Route ${idx + 1}`;
+        el.addEventListener("click", (ev) => {
+          ev.stopPropagation();
+          selectRoute(idx, { fit: false });
+        });
+        const m = new maplibregl.Marker({ element: el, anchor: "center" }).setLngLat(mid).addTo(map);
+        routePillMarkers.push(m);
       });
+    }
+
+    function selectRoute(idx, { fit = false } = {}) {
+      if (!allRoutes[idx]) return;
+      selectedRouteIdx = idx;
+      currentRoute = allRoutes[idx];
+      routeCoords = currentRoute.geometry.coordinates;
+      routeSteps = (currentRoute.legs || []).flatMap((leg) => leg.steps || []);
+      ensureRouteLayers();
+      renderRouteSummary(0);
+
+      if (fit && routeCoords.length >= 2) {
+        const bounds = routeCoords.reduce(
+          (b, c) => b.extend(c),
+          new maplibregl.LngLatBounds(routeCoords[0], routeCoords[0])
+        );
+        map.fitBounds(bounds, {
+          padding: { top: 90, right: 70, bottom: 90, left: 390 },
+          pitch: 36,
+          duration: 750,
+        });
+      }
+      if (isTracking) {
+        const firstStep = routeSteps[0];
+        navArrow.textContent = stepArrow(firstStep);
+        navInstruction.innerHTML = `<span class="gps-dot"></span>${escapeHtml(firstStep ? stepInstruction(firstStep) : "Live GPS Tracking Active")}`;
+        navMeta.textContent = `Route ${idx + 1} · ${formatDistance(currentRoute.distance)} · ${formatDuration(currentRoute.duration)}`;
+      }
     }
 
     function ensureTrafficFlowLayer() {
@@ -1241,17 +1446,21 @@
 
     function clearRouteLayers() {
       stopLiveGPSTracking();
+      clearRoutePillMarkers();
+      allRoutes = [];
+      selectedRouteIdx = 0;
       currentRoute = null;
       routeCoords = [];
       routeSteps = [];
       routeCard.classList.remove("open");
-      if (map.getLayer("ce-route-line")) map.removeLayer("ce-route-line");
-      if (map.getLayer("ce-route-casing")) map.removeLayer("ce-route-casing");
+      ["ce-route-line", "ce-route-casing", "ce-route-alt-line", "ce-route-alt-casing"].forEach((id) => {
+        if (map.getLayer(id)) map.removeLayer(id);
+      });
       if (map.getSource("ce-route")) map.removeSource("ce-route");
     }
 
     // ------------------------------------------------------------------
-    // OSRM Turn-by-Turn Routing API
+    // OSRM Turn-by-Turn Routing API (with Multiple Alternative Routes!)
     // ------------------------------------------------------------------
     async function fetchAndShowRoute({ fit = true } = {}) {
       hideError();
@@ -1259,7 +1468,7 @@
       const url =
         `https://router.project-osrm.org/route/v1/${profile}/` +
         `${fromPoint.lng},${fromPoint.lat};${destPoint.lng},${destPoint.lat}` +
-        `?overview=full&geometries=geojson&steps=true`;
+        `?overview=full&geometries=geojson&steps=true&alternatives=3`;
 
       try {
         const res = await fetch(url);
@@ -1267,7 +1476,10 @@
         const data = await res.json();
         if (!data.routes || !data.routes.length) throw new Error("No route found between these points.");
 
-        currentRoute = data.routes[0];
+        // Sort routes fastest first
+        allRoutes = data.routes.slice().sort((a, b) => a.duration - b.duration);
+        selectedRouteIdx = 0;
+        currentRoute = allRoutes[0];
         routeCoords = currentRoute.geometry.coordinates;
         routeSteps = (currentRoute.legs || []).flatMap((leg) => leg.steps || []);
         lastRoutedOrigin = { lng: fromPoint.lng, lat: fromPoint.lat };
@@ -1275,14 +1487,16 @@
         ensureRouteLayers();
         renderRouteSummary(0);
 
-        if (fit && routeCoords.length >= 2) {
-          const bounds = routeCoords.reduce(
-            (b, c) => b.extend(c),
-            new maplibregl.LngLatBounds(routeCoords[0], routeCoords[0])
+        if (fit) {
+          // Fit bounds across ALL returned routes so user can compare every option
+          const bounds = new maplibregl.LngLatBounds(
+            [fromPoint.lng, fromPoint.lat],
+            [fromPoint.lng, fromPoint.lat]
           );
+          allRoutes.forEach((r) => (r.geometry?.coordinates || []).forEach((c) => bounds.extend(c)));
           map.fitBounds(bounds, {
             padding: { top: 90, right: 70, bottom: 90, left: 390 },
-            pitch: 36,
+            pitch: 32,
             duration: 850,
           });
         }
@@ -1323,9 +1537,56 @@
     }
 
     function renderRouteSummary(activeStepIdx = -1) {
+      routesHeading.textContent =
+        allRoutes.length > 1
+          ? `${allRoutes.length} Routes Available — Tap one to select`
+          : "1 Best Route Found";
+
+      const fastestDur = allRoutes[0]?.duration || 0;
+      const shortestDist = Math.min(...allRoutes.map((r) => r.distance));
+
+      routesPicker.innerHTML = allRoutes
+        .map((r, idx) => {
+          const sel = idx === selectedRouteIdx;
+          const isFastest = idx === 0;
+          const isShortest = r.distance === shortestDist && allRoutes.length > 1;
+          const deltaMin = Math.round((r.duration - fastestDur) / 60);
+          const viaName =
+            r.legs?.[0]?.summary ||
+            (r.legs?.[0]?.steps?.[1]?.name ? `via ${r.legs[0].steps[1].name}` : `Option ${idx + 1}`);
+          const badge = isFastest
+            ? `<span class="route-opt-badge">Fastest</span>`
+            : isShortest
+            ? `<span class="route-opt-badge" style="background:#dbeafe;color:#1e40af">Shortest</span>`
+            : deltaMin > 0
+            ? `<span class="route-opt-badge" style="background:#fef3c7;color:#92400e">+${deltaMin} min</span>`
+            : "";
+
+          return `
+            <button type="button" class="route-option ${sel ? "selected" : ""}" data-ridx="${idx}">
+              <div class="route-opt-left">
+                <span class="route-opt-title">Route ${idx + 1} ${badge}</span>
+                <span class="route-opt-sub">${escapeHtml(viaName)}</span>
+              </div>
+              <div class="route-opt-right">
+                <div class="route-opt-time">${formatDuration(r.duration)}</div>
+                <div class="route-opt-km">${formatDistance(r.distance)}</div>
+              </div>
+            </button>
+          `;
+        })
+        .join("");
+
+      routesPicker.querySelectorAll(".route-option").forEach((btn) => {
+        btn.addEventListener("click", () => {
+          const idx = Number(btn.dataset.ridx);
+          selectRoute(idx, { fit: false });
+        });
+      });
+
       routeDurationEl.textContent = formatDuration(currentRoute.duration);
       routeDistanceEl.textContent = formatDistance(currentRoute.distance);
-      routeModeLabel.textContent = `${travelMode.charAt(0).toUpperCase() + travelMode.slice(1)} ETA`;
+      routeModeLabel.textContent = `Route ${selectedRouteIdx + 1} · ${travelMode.charAt(0).toUpperCase() + travelMode.slice(1)} ETA`;
       routeCard.classList.add("open");
 
       stepsList.innerHTML = routeSteps
@@ -1463,9 +1724,13 @@
         }
       }
 
-      // Now calculate route strictly FROM the updated user position -> TO destination
-      const ok = await fetchAndShowRoute({ fit: false });
-      if (ok) startLiveGPSTracking();
+      // Keep the user's chosen route option if its origin matches their current position; otherwise reroute from real GPS
+      const originMismatch = !lastRoutedOrigin || haversineMeters(lastRoutedOrigin, fromPoint) >= 35;
+      const ok = (!currentRoute || originMismatch) ? await fetchAndShowRoute({ fit: false }) : true;
+      if (ok) {
+        startLiveGPSTracking();
+        ensureRouteLayers();
+      }
     }
 
     function startLiveGPSTracking() {
@@ -1555,9 +1820,7 @@
       }
       lastLiveCoord = null;
       navBanner.classList.remove("open");
-      if (map.getLayer("ce-route-line")) {
-        map.setPaintProperty("ce-route-line", "line-color", "#2563EB");
-      }
+      if (allRoutes.length) ensureRouteLayers();
     }
 
     document.getElementById("recenter-btn").addEventListener("click", () => {
