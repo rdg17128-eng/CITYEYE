@@ -159,6 +159,23 @@ html, body, #root, .map-container {
 .filter-chip.active { background: var(--navy); color: #fff; border-color: var(--navy); }
 .swatch { width: 8px; height: 8px; border-radius: 50%; }
 
+/* ---------------- Along-Route Places Drawer ---------------- */
+.places-card {
+  position: fixed; top: 62px; right: 60px; z-index: 23; width: min(310px, calc(100vw - 28px));
+  max-height: 360px; overflow-y: auto; background: var(--surface); backdrop-filter: blur(12px);
+  border: 1px solid var(--border); border-radius: 16px; box-shadow: 0 12px 32px rgba(20, 43, 74, 0.18);
+  padding: 12px; display: flex; flex-direction: column; gap: 8px;
+}
+.places-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.places-badge { font-size: 10px; font-weight: 800; color: #166534; background: #dcfce7; padding: 3px 7px; border-radius: 999px; }
+.place-item { background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 11px; padding: 9px 10px; display: flex; flex-direction: column; gap: 5px; }
+.place-top { display: flex; align-items: flex-start; justify-content: space-between; gap: 6px; }
+.place-name { font-size: 12px; font-weight: 700; color: var(--navy); cursor: pointer; }
+.place-name:hover { color: var(--blue); text-decoration: underline; }
+.place-meta { font-size: 10px; color: var(--muted); font-weight: 600; }
+.place-dist { font-size: 10px; font-weight: 800; color: var(--blue); white-space: nowrap; }
+.place-actions { display: flex; gap: 6px; }
+
 /* ---------------- Favorites Drawer ---------------- */
 .fav-card {
   position: fixed; top: 62px; right: 60px; z-index: 24; width: 290px; max-height: 360px; overflow-y: auto;

@@ -183,6 +183,116 @@ app.get("/api/nearby", async (req, res) => {
   }
 });
 
+function haversineM(lat1, lng1, lat2, lng2) {
+  const R = 6371000;
+  const r = Math.PI / 180;
+  const dLat = (lat2 - lat1) * r;
+  const dLng = (lng2 - lng1) * r;
+  const s = Math.sin(dLat / 2) ** 2 + Math.cos(lat1 * r) * Math.cos(lat2 * r) * Math.sin(dLng / 2) ** 2;
+  return 2 * R * Math.atan2(Math.sqrt(s), Math.sqrt(1 - s));
+}
+
+function pointToSegmentDistM(lat, lng, a, b) {
+  const cosLat = Math.cos(lat * (Math.PI / 180));
+  const px = lng * 111320 * cosLat;
+  const py = lat * 111320;
+  const ax = a[0] * 111320 * cosLat;
+  const ay = a[1] * 111320;
+  const bx = b[0] * 111320 * cosLat;
+  const by = b[1] * 111320;
+  const dx = bx - ax;
+  const dy = by - ay;
+  const len2 = dx * dx + dy * dy;
+  const t = len2 === 0 ? 0 : Math.max(0, Math.min(1, ((px - ax) * dx + (py - ay) * dy) / len2));
+  return Math.hypot(px - (ax + t * dx), py - (ay + t * dy));
+}
+
+function sampleRouteCoords(coords, maxSamples = 20) {
+  if (coords.length <= maxSamples) return coords;
+  const sampled = [];
+  for (let i = 0; i < maxSamples; i++) {
+    const idx = Math.round((i / (maxSamples - 1)) * (coords.length - 1));
+    sampled.push(coords[idx]);
+  }
+  return sampled;
+}
+
+function routeMetricsForPlace(lat, lng, coords) {
+  let minDist = Infinity;
+  let bestSegIdx = 0;
+  for (let i = 0; i < coords.length - 1; i++) {
+    const d = pointToSegmentDistM(lat, lng, coords[i], coords[i + 1]);
+    if (d < minDist) {
+      minDist = d;
+      bestSegIdx = i;
+    }
+  }
+  let distFromStart = 0;
+  for (let i = 0; i < bestSegIdx; i++) {
+    distFromStart += haversineM(coords[i][1], coords[i][0], coords[i + 1][1], coords[i + 1][0]);
+  }
+  return {
+    offRouteMeters: Math.round(minDist),
+    alongRouteMeters: Math.round(distFromStart),
+  };
+}
+
+// Places (e.g. petrol bunks, hospitals, restaurants) strictly ALONG the active route
+app.post("/api/nearby-along-route", async (req, res) => {
+  const { type = "fuel", coords = [], corridorMeters = 650 } = req.body || {};
+  const tag = OVERPASS_TAGS[type];
+  if (!tag || !Array.isArray(coords) || coords.length < 2) {
+    return res.status(400).json({ error: "Provide a valid place type and route coordinates." });
+  }
+  const radius = Math.min(1500, Math.max(150, Number(corridorMeters) || 650));
+  const sampled = sampleRouteCoords(coords, 18);
+  const aroundList = sampled.map((c) => `${Number(c[1]).toFixed(5)},${Number(c[0]).toFixed(5)}`).join(",");
+  const query = `[out:json][timeout:15];(node${tag}(around:${radius},${aroundList});way${tag}(around:${radius},${aroundList}););out center 60;`;
+
+  try {
+    const upstream = await fetch("https://overpass-api.de/api/interpreter", {
+      method: "POST",
+      headers: { "Content-Type": "application/x-www-form-urlencoded" },
+      body: `data=${encodeURIComponent(query)}`,
+    });
+    if (!upstream.ok) {
+      return res.status(502).json({ error: `OpenStreetMap Overpass returned HTTP ${upstream.status}` });
+    }
+    const data = await upstream.json();
+    const seen = new Set();
+    const places = (data.elements || [])
+      .map((el) => {
+        const pLat = el.lat ?? el.center?.lat;
+        const pLng = el.lon ?? el.center?.lon;
+        if (!Number.isFinite(pLat) || !Number.isFinite(pLng)) return null;
+        const dedupeKey = `${el.type}-${el.id}`;
+        if (seen.has(dedupeKey)) return null;
+        seen.add(dedupeKey);
+        const metrics = routeMetricsForPlace(pLat, pLng, coords);
+        if (metrics.offRouteMeters > radius + 150) return null;
+        const brand = el.tags?.brand || el.tags?.operator || "";
+        const rawName = el.tags?.name || brand || `${type === "fuel" ? "Petrol Bunk" : type.charAt(0).toUpperCase() + type.slice(1)}`;
+        return {
+          id: dedupeKey,
+          type,
+          name: rawName,
+          brand,
+          address: [el.tags?.["addr:street"], el.tags?.["addr:suburb"], el.tags?.["addr:city"]].filter(Boolean).join(", ") || "Along your route",
+          lat: pLat,
+          lng: pLng,
+          ...metrics,
+        };
+      })
+      .filter(Boolean)
+      .sort((a, b) => a.alongRouteMeters - b.alongRouteMeters)
+      .slice(0, 30);
+
+    res.json({ places, alongRoute: true, corridorMeters: radius });
+  } catch (err) {
+    res.status(502).json({ error: `Along-route search unavailable: ${err.message}` });
+  }
+});
+
 // Serve built React app with no-store on index.html
 const distDir = path.join(__dirname, "dist");
 if (fs.existsSync(distDir)) {

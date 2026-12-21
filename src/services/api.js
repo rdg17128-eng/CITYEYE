@@ -48,4 +48,15 @@ export const api = {
     if (!res.ok) throw new Error(data.error || "Nearby places search failed.");
     return data.places || [];
   },
+
+  async nearbyAlongRoute(type, coords, corridorMeters = 650) {
+    const res = await fetch("/api/nearby-along-route", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ type, coords, corridorMeters }),
+    });
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.error || "Along-route places search failed.");
+    return data.places || [];
+  },
 };

@@ -93,6 +93,8 @@ export default function App() {
   const [trafficOn, setTrafficOn] = useState(false);
   const [buildings3dOn, setBuildings3dOn] = useState(false);
   const [activeNearby, setActiveNearby] = useState(null);
+  const [nearbyPlaces, setNearbyPlaces] = useState([]);
+  const [nearbyAlongRoute, setNearbyAlongRoute] = useState(false);
   const [loadingNearby, setLoadingNearby] = useState(false);
   const [measureMode, setMeasureMode] = useState(false);
   const [measurePoints, setMeasurePoints] = useState([]);
@@ -808,35 +810,81 @@ export default function App() {
     );
   }, [calculateRoutes, locateUser, renderRouteLayers, setUserMarkerAt]);
 
-  // ---------------- Nearby Places ----------------
-  const toggleNearby = async (type) => {
+  // ---------------- Nearby & Along-Route Places ----------------
+  const activeNearbyRef = useRef(null);
+  useEffect(() => { activeNearbyRef.current = activeNearby; }, [activeNearby]);
+
+  const addStopPoint = useCallback((pt) => {
+    const id = `${Date.now()}`;
+    setStops((prev) => {
+      const next = [...prev, { id, query: pt.label, point: pt }];
+      syncStopMarkers(next);
+      if (fromRef.current && destRef.current) calculateRoutes({ stopList: next, fit: true });
+      return next;
+    });
+    showToast(`Added stop: ${pt.label}`);
+  }, [calculateRoutes, showToast, syncStopMarkers]);
+
+  const runNearbySearch = useCallback(async (type, forceKeep = false) => {
     nearbyMarkersRef.current.forEach((m) => m.remove());
     nearbyMarkersRef.current = [];
-    if (activeNearby === type) {
+    if (!forceKeep && activeNearbyRef.current === type) {
       setActiveNearby(null);
+      setNearbyPlaces([]);
+      setNearbyAlongRoute(false);
       return;
     }
     const map = mapRef.current;
     if (!map) return;
+
+    const currentRoute = routesRef.current[selectedIdxRef.current];
+    const hasRoute = Boolean(currentRoute?.geometry?.coordinates?.length >= 2);
     setActiveNearby(type);
     setLoadingNearby(true);
     setErrorMsg("");
+
     try {
-      const c = map.getCenter();
-      const places = await api.nearby(type, c.lat, c.lng, 3500);
-      if (!places.length) showToast(`No ${type}s found nearby in this view.`);
+      let places = [];
+      if (hasRoute) {
+        places = await api.nearbyAlongRoute(type, currentRoute.geometry.coordinates, 650);
+        setNearbyAlongRoute(true);
+      } else {
+        const c = map.getCenter();
+        places = await api.nearby(type, c.lat, c.lng, 3500);
+        setNearbyAlongRoute(false);
+      }
+
+      setNearbyPlaces(places);
+      const labelWord = type === "fuel" ? "petrol bunk" : type;
+      if (!places.length) {
+        showToast(hasRoute ? `No ${labelWord}s found along this route.` : `No ${labelWord}s found nearby.`);
+      } else {
+        showToast(hasRoute ? `Found ${places.length} ${labelWord}(s) along your route` : `Found ${places.length} nearby ${labelWord}(s)`);
+      }
+
       places.forEach((pl) => {
         const el = createNearbyPinElement(type);
+        const subMeta = pl.offRouteMeters !== undefined
+          ? `${formatDistance(pl.alongRouteMeters)} along route · ${pl.offRouteMeters <= 40 ? "On route" : `${formatDistance(pl.offRouteMeters)} off route`}`
+          : pl.address;
         const wrap = document.createElement("div");
         wrap.innerHTML = `
           <div class="popup-title">${escapeHtml(pl.name)}</div>
-          <div class="popup-sub">${escapeHtml(pl.address)}</div>
+          <div class="popup-sub">${escapeHtml(subMeta)}</div>
           <div class="popup-actions">
+            ${hasRoute ? `<button id="nb-stop" class="btn btn-success" type="button">+ Add Stop</button>` : ""}
             <button id="nb-go" class="btn btn-primary" type="button">Directions</button>
             <button id="nb-save" class="btn btn-outline" type="button">Save</button>
           </div>
         `;
         const popup = new maplibregl.Popup({ offset: 18 }).setDOMContent(wrap);
+        const stopBtn = wrap.querySelector("#nb-stop");
+        if (stopBtn) {
+          stopBtn.addEventListener("click", () => {
+            popup.remove();
+            addStopPoint({ lng: pl.lng, lat: pl.lat, label: pl.name });
+          });
+        }
         wrap.querySelector("#nb-go").addEventListener("click", () => {
           popup.remove();
           placeDestination({ lng: pl.lng, lat: pl.lat, label: pl.name }, { route: true, remember: true });
@@ -848,14 +896,24 @@ export default function App() {
         const m = new maplibregl.Marker({ element: el }).setLngLat([pl.lng, pl.lat]).setPopup(popup).addTo(map);
         nearbyMarkersRef.current.push(m);
       });
-      showToast(`Found ${places.length} nearby ${type}(s)`);
     } catch (err) {
       setErrorMsg(err.message);
       setActiveNearby(null);
+      setNearbyPlaces([]);
     } finally {
       setLoadingNearby(false);
     }
-  };
+  }, [addStopPoint, placeDestination, showToast]);
+
+  const toggleNearby = (type) => runNearbySearch(type, false);
+
+  // Auto-refresh active place filter (e.g. Petrol Bunks) whenever user switches route or recalculates!
+  const activeRouteGeom = routes[selectedRouteIdx]?.geometry;
+  useEffect(() => {
+    if (activeNearbyRef.current && activeRouteGeom?.coordinates?.length >= 2) {
+      runNearbySearch(activeNearbyRef.current, true);
+    }
+  }, [activeRouteGeom, selectedRouteIdx]);
 
   // ---------------- Map initialization & interactions ----------------
   useEffect(() => {
@@ -1089,6 +1147,7 @@ export default function App() {
       <NearbyBar
         activeNearby={activeNearby}
         loadingNearby={loadingNearby}
+        hasActiveRoute={routes.length > 0}
         trafficOn={trafficOn}
         buildings3dOn={buildings3dOn}
         measureMode={measureMode}
@@ -1119,6 +1178,81 @@ export default function App() {
         }}
         onToggleFavorites={() => setFavoritesOpen((v) => !v)}
       />
+
+      {activeNearby && !favoritesOpen && (
+        <div className="places-card">
+          <div className="places-head">
+            <div className="legend-title">
+              {activeNearby === "fuel" ? "Petrol Bunks" : `${activeNearby.charAt(0).toUpperCase() + activeNearby.slice(1)}s`}
+              {` (${nearbyPlaces.length})`}
+            </div>
+            <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
+              {nearbyAlongRoute && <span className="places-badge">Along Route</span>}
+              <button
+                type="button"
+                className="icon-btn"
+                onClick={() => {
+                  nearbyMarkersRef.current.forEach((m) => m.remove());
+                  nearbyMarkersRef.current = [];
+                  setActiveNearby(null);
+                  setNearbyPlaces([]);
+                  setNearbyAlongRoute(false);
+                }}
+              >
+                ✕
+              </button>
+            </div>
+          </div>
+
+          {loadingNearby ? (
+            <div className="place-meta">Searching OpenStreetMap{nearbyAlongRoute ? " along your route" : ""}...</div>
+          ) : nearbyPlaces.length === 0 ? (
+            <div className="place-meta">
+              No matching places found {routes.length > 0 ? "within 650 m of this route" : "in this map view"}.
+            </div>
+          ) : (
+            nearbyPlaces.map((pl) => (
+              <div key={pl.id} className="place-item">
+                <div className="place-top">
+                  <div
+                    className="place-name"
+                    onClick={() => mapRef.current?.flyTo({ center: [pl.lng, pl.lat], zoom: 16, duration: 550 })}
+                  >
+                    {pl.name}
+                  </div>
+                  {pl.alongRouteMeters !== undefined && (
+                    <span className="place-dist">at {formatDistance(pl.alongRouteMeters)}</span>
+                  )}
+                </div>
+                <div className="place-meta">
+                  {pl.offRouteMeters !== undefined
+                    ? `${pl.offRouteMeters <= 40 ? "Right on route" : `${formatDistance(pl.offRouteMeters)} off route`}`
+                    : pl.address}
+                </div>
+                <div className="place-actions">
+                  {nearbyAlongRoute && (
+                    <button
+                      type="button"
+                      className="mini-btn"
+                      style={{ background: "#ecfdf5", color: "#166534", borderColor: "#bbf7d0" }}
+                      onClick={() => addStopPoint({ lng: pl.lng, lat: pl.lat, label: pl.name })}
+                    >
+                      + Add Stop
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    className="mini-btn"
+                    onClick={() => placeDestination({ lng: pl.lng, lat: pl.lat, label: pl.name }, { route: true, remember: true })}
+                  >
+                    Directions
+                  </button>
+                </div>
+              </div>
+            ))
+          )}
+        </div>
+      )}
 
       {favoritesOpen && (
         <div className="fav-card">
