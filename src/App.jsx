@@ -41,7 +41,6 @@ export default function App() {
   const filterMarkersRef = useRef({ incidents: [], roadwork: [], signals: [], civic: [] });
   const watchIdRef = useRef(null);
   const lastLiveCoordRef = useRef(null);
-  const lastTapRef = useRef(0);
   const userPickedCustomFromRef = useRef(false);
   const userHasRealGPSRef = useRef(false);
 
@@ -625,24 +624,66 @@ export default function App() {
       updateDestination(p.lng, p.lat, "Pinned Destination");
     });
 
-    // DOUBLE-CLICK (desktop) ONLY moves destination & updates routes!
+    // DOUBLE-CLICK ONLY (desktop mouse / trackpad) moves destination & recalculates routes.
+    // Single click NEVER moves the destination.
     map.on("dblclick", (e) => {
       e.preventDefault();
       updateDestination(e.lngLat.lng, e.lngLat.lat, "Pinned Destination");
       showToast("Destination updated — routes recalculated");
     });
 
-    // DOUBLE-TAP (touch mobile) ONLY moves destination & updates routes!
+    // Strict DOUBLE-TAP ONLY (touchscreens):
+    // Requires two stationary single-finger taps within 300ms AND 24px of each other.
+    // Any pan/drag, pinch, marker tap, or single touch is strictly ignored.
+    let touchStartPos = null;
+    let touchMoved = false;
+    let lastTapPoint = null;
+    let lastTapTime = 0;
+
+    map.on("touchstart", (e) => {
+      const touches = e.originalEvent?.touches || [];
+      if (touches.length !== 1) {
+        touchStartPos = null;
+        touchMoved = true;
+        return;
+      }
+      touchStartPos = { x: touches[0].clientX, y: touches[0].clientY };
+      touchMoved = false;
+    });
+
+    map.on("touchmove", (e) => {
+      if (!touchStartPos) return;
+      const t = e.originalEvent?.touches?.[0];
+      if (!t) return;
+      if (Math.hypot(t.clientX - touchStartPos.x, t.clientY - touchStartPos.y) > 10) {
+        touchMoved = true;
+      }
+    });
+
     map.on("touchend", (e) => {
-      if (e.originalEvent?.touches?.length) return;
+      const target = e.originalEvent?.target;
+      const isCanvas = target && target.tagName === "CANVAS";
+      if (!isCanvas || touchMoved || !touchStartPos || (e.originalEvent?.touches?.length || 0) > 0) {
+        touchStartPos = null;
+        return;
+      }
       const now = Date.now();
-      if (now - lastTapRef.current < 320) {
+      const dt = now - lastTapTime;
+      const sameSpot =
+        lastTapPoint &&
+        Math.hypot(touchStartPos.x - lastTapPoint.x, touchStartPos.y - lastTapPoint.y) <= 24;
+
+      if (dt > 40 && dt <= 300 && sameSpot) {
+        e.preventDefault();
+        lastTapTime = 0;
+        lastTapPoint = null;
         updateDestination(e.lngLat.lng, e.lngLat.lat, "Pinned Destination");
         showToast("Destination updated — routes recalculated");
-        lastTapRef.current = 0;
       } else {
-        lastTapRef.current = now;
+        lastTapTime = now;
+        lastTapPoint = { ...touchStartPos };
       }
+      touchStartPos = null;
     });
 
     map.on("move", () => {

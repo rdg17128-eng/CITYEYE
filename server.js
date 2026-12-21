@@ -129,11 +129,12 @@ app.get("/api/reverse-geocode", async (req, res) => {
   }
 });
 
-// Serve built React app (dist/)
+// Serve built React app (dist/) with no-store on index.html so updates appear immediately
 const distDir = path.join(__dirname, "dist");
 if (fs.existsSync(distDir)) {
-  app.use(express.static(distDir));
+  app.use(express.static(distDir, { index: false }));
   app.get("*", (_req, res) => {
+    res.setHeader("Cache-Control", "no-store");
     res.sendFile(path.join(distDir, "index.html"));
   });
 } else {
