@@ -37,14 +37,6 @@ const DEMO_TRAFFIC = {
   ],
 };
 
-const OVERPASS_TAGS = {
-  restaurant: '["amenity"="restaurant"]',
-  hospital: '["amenity"="hospital"]',
-  fuel: '["amenity"="fuel"]',
-  atm: '["amenity"="atm"]',
-  hotel: '["tourism"="hotel"]',
-};
-
 app.get("/api/health", (_req, res) => {
   res.json({ status: "ok", service: "CivicEye Navigation API" });
 });
@@ -139,43 +131,102 @@ app.get("/api/reverse-geocode", async (req, res) => {
   }
 });
 
-// Real Nearby Places via OpenStreetMap Overpass API
+const POI_TERMS = {
+  fuel: { photon: ["petrol pump", "indian oil", "bharat petroleum", "hp petrol"], osmTag: "fuel", label: "Petrol Bunk" },
+  restaurant: { photon: ["restaurant", "biryani", "cafe"], osmTag: "restaurant", label: "Restaurant" },
+  hospital: { photon: ["hospital", "clinic"], osmTag: "hospital", label: "Hospital" },
+  atm: { photon: ["atm"], osmTag: "atm", label: "ATM" },
+  hotel: { photon: ["hotel", "lodge"], osmTag: "hotel", label: "Hotel" },
+};
+
+const OSM_HEADERS = {
+  Accept: "application/json",
+  "User-Agent": "CivicEye-Navigation/1.0 (https://github.com/rdg17128-eng/CITYEYE)",
+};
+
+async function searchPhotonNear(term, lat, lng, limit = 15) {
+  const url = `https://photon.komoot.io/api/?q=${encodeURIComponent(term)}&lat=${lat.toFixed(5)}&lon=${lng.toFixed(5)}&limit=${limit}`;
+  const res = await fetch(url, { headers: OSM_HEADERS });
+  if (!res.ok) return [];
+  const data = await res.json();
+  return (data.features || []).map((f) => {
+    const p = f.properties || {};
+    const [pLng, pLat] = f.geometry?.coordinates || [];
+    if (!Number.isFinite(pLat) || !Number.isFinite(pLng)) return null;
+    const address = [p.street, p.district, p.city].filter(Boolean).join(", ") || p.state || "OpenStreetMap place";
+    return {
+      id: `ph-${p.osm_type || "n"}-${p.osm_id || `${pLat.toFixed(5)}-${pLng.toFixed(5)}`}`,
+      name: p.name || "",
+      address,
+      osmValue: p.osm_value || "",
+      osmKey: p.osm_key || "",
+      lat: pLat,
+      lng: pLng,
+    };
+  }).filter(Boolean);
+}
+
+async function searchNominatimBox(term, minLng, maxLat, maxLng, minLat, limit = 15) {
+  const url =
+    `https://nominatim.openstreetmap.org/search?format=json&limit=${limit}` +
+    `&q=${encodeURIComponent(term)}&bounded=1&viewbox=${minLng.toFixed(5)},${maxLat.toFixed(5)},${maxLng.toFixed(5)},${minLat.toFixed(5)}`;
+  const res = await fetch(url, { headers: OSM_HEADERS });
+  if (!res.ok) return [];
+  const data = await res.json();
+  return (data || []).map((el) => {
+    const pLat = Number(el.lat);
+    const pLng = Number(el.lon);
+    if (!Number.isFinite(pLat) || !Number.isFinite(pLng)) return null;
+    const parts = String(el.display_name || "").split(",");
+    return {
+      id: `nm-${el.osm_type || "n"}-${el.osm_id}`,
+      name: el.name || parts[0]?.trim() || "",
+      address: parts.slice(1, 4).join(",").trim() || "OpenStreetMap place",
+      osmValue: el.type || "",
+      osmKey: el.class || "",
+      lat: pLat,
+      lng: pLng,
+    };
+  }).filter(Boolean);
+}
+
+function dedupePlaces(rawList) {
+  const kept = [];
+  for (const pl of rawList) {
+    const dup = kept.some((k) => k.id === pl.id || haversineM(k.lat, k.lng, pl.lat, pl.lng) < 45);
+    if (!dup) kept.push(pl);
+  }
+  return kept;
+}
+
+// Real Nearby Places via OpenStreetMap (Photon + Nominatim)
 app.get("/api/nearby", async (req, res) => {
-  const type = String(req.query.type || "restaurant");
+  const type = String(req.query.type || "fuel");
   const lat = Number(req.query.lat);
   const lng = Number(req.query.lng);
-  const radius = Math.min(8000, Math.max(500, Number(req.query.radius || 3000)));
-  const tag = OVERPASS_TAGS[type];
-  if (!tag || !Number.isFinite(lat) || !Number.isFinite(lng)) {
+  const radius = Math.min(8000, Math.max(500, Number(req.query.radius || 3500)));
+  const cfg = POI_TERMS[type];
+  if (!cfg || !Number.isFinite(lat) || !Number.isFinite(lng)) {
     return res.status(400).json({ error: "Invalid nearby query parameters." });
   }
 
-  const query = `[out:json][timeout:12];(node${tag}(around:${radius},${lat},${lng});way${tag}(around:${radius},${lat},${lng}););out center 25;`;
+  const dLat = radius / 111320;
+  const dLng = radius / (111320 * Math.cos((lat * Math.PI) / 180));
+
   try {
-    const upstream = await fetch("https://overpass-api.de/api/interpreter", {
-      method: "POST",
-      headers: { "Content-Type": "application/x-www-form-urlencoded" },
-      body: `data=${encodeURIComponent(query)}`,
-    });
-    if (!upstream.ok) {
-      return res.status(502).json({ error: `OpenStreetMap Overpass returned HTTP ${upstream.status}` });
-    }
-    const data = await upstream.json();
-    const places = (data.elements || [])
-      .map((el) => {
-        const pLat = el.lat ?? el.center?.lat;
-        const pLng = el.lon ?? el.center?.lon;
-        if (!Number.isFinite(pLat) || !Number.isFinite(pLng)) return null;
-        return {
-          id: `${el.type}-${el.id}`,
-          type,
-          name: el.tags?.name || `${type.charAt(0).toUpperCase() + type.slice(1)} (Unnamed)`,
-          address: [el.tags?.["addr:street"], el.tags?.["addr:suburb"], el.tags?.["addr:city"]].filter(Boolean).join(", ") || "OpenStreetMap place",
-          lat: pLat,
-          lng: pLng,
-        };
-      })
-      .filter(Boolean)
+    const [ph1, nm1] = await Promise.all([
+      searchPhotonNear(cfg.photon[0], lat, lng, 20),
+      searchNominatimBox(cfg.photon[0], lng - dLng, lat + dLat, lng + dLng, lat - dLat, 15),
+    ]);
+    const places = dedupePlaces([...nm1, ...ph1])
+      .map((pl) => ({
+        ...pl,
+        type,
+        name: pl.name || cfg.label,
+        distM: Math.round(haversineM(lat, lng, pl.lat, pl.lng)),
+      }))
+      .filter((pl) => pl.distM <= radius)
+      .sort((a, b) => a.distM - b.distM)
       .slice(0, 20);
     res.json({ places });
   } catch (err) {
@@ -237,55 +288,50 @@ function routeMetricsForPlace(lat, lng, coords) {
   };
 }
 
-// Places (e.g. petrol bunks, hospitals, restaurants) strictly ALONG the active route
+// Places (petrol bunks, hospitals, restaurants, ATMs, hotels) strictly ALONG the active route
 app.post("/api/nearby-along-route", async (req, res) => {
-  const { type = "fuel", coords = [], corridorMeters = 650 } = req.body || {};
-  const tag = OVERPASS_TAGS[type];
-  if (!tag || !Array.isArray(coords) || coords.length < 2) {
+  const { type = "fuel", coords = [], corridorMeters = 800 } = req.body || {};
+  const cfg = POI_TERMS[type];
+  if (!cfg || !Array.isArray(coords) || coords.length < 2) {
     return res.status(400).json({ error: "Provide a valid place type and route coordinates." });
   }
-  const radius = Math.min(1500, Math.max(150, Number(corridorMeters) || 650));
-  const sampled = sampleRouteCoords(coords, 18);
-  const aroundList = sampled.map((c) => `${Number(c[1]).toFixed(5)},${Number(c[0]).toFixed(5)}`).join(",");
-  const query = `[out:json][timeout:15];(node${tag}(around:${radius},${aroundList});way${tag}(around:${radius},${aroundList}););out center 60;`;
+  const radius = Math.min(2000, Math.max(250, Number(corridorMeters) || 800));
+  const sampled = sampleRouteCoords(coords, 3);
+
+  let minLat = Infinity, maxLat = -Infinity, minLng = Infinity, maxLng = -Infinity;
+  for (const [lng, lat] of coords) {
+    if (lat < minLat) minLat = lat;
+    if (lat > maxLat) maxLat = lat;
+    if (lng < minLng) minLng = lng;
+    if (lng > maxLng) maxLng = lng;
+  }
+  const padLat = radius / 111320;
+  const padLng = radius / (111320 * Math.cos((((minLat + maxLat) / 2) * Math.PI) / 180));
 
   try {
-    const upstream = await fetch("https://overpass-api.de/api/interpreter", {
-      method: "POST",
-      headers: { "Content-Type": "application/x-www-form-urlencoded" },
-      body: `data=${encodeURIComponent(query)}`,
-    });
-    if (!upstream.ok) {
-      return res.status(502).json({ error: `OpenStreetMap Overpass returned HTTP ${upstream.status}` });
+    const tasks = [];
+    for (const pt of sampled) {
+      for (const term of cfg.photon.slice(0, 2)) {
+        tasks.push(searchPhotonNear(term, pt[1], pt[0], 15));
+      }
     }
-    const data = await upstream.json();
-    const seen = new Set();
-    const places = (data.elements || [])
-      .map((el) => {
-        const pLat = el.lat ?? el.center?.lat;
-        const pLng = el.lon ?? el.center?.lon;
-        if (!Number.isFinite(pLat) || !Number.isFinite(pLng)) return null;
-        const dedupeKey = `${el.type}-${el.id}`;
-        if (seen.has(dedupeKey)) return null;
-        seen.add(dedupeKey);
-        const metrics = routeMetricsForPlace(pLat, pLng, coords);
-        if (metrics.offRouteMeters > radius + 150) return null;
-        const brand = el.tags?.brand || el.tags?.operator || "";
-        const rawName = el.tags?.name || brand || `${type === "fuel" ? "Petrol Bunk" : type.charAt(0).toUpperCase() + type.slice(1)}`;
+    tasks.push(searchNominatimBox(cfg.photon[0], minLng - padLng, maxLat + padLat, maxLng + padLng, minLat - padLat, 20));
+    const settled = await Promise.allSettled(tasks);
+    const merged = settled.flatMap((s) => (s.status === "fulfilled" ? s.value : []));
+
+    const places = dedupePlaces(merged)
+      .map((pl) => {
+        const metrics = routeMetricsForPlace(pl.lat, pl.lng, coords);
         return {
-          id: dedupeKey,
+          ...pl,
           type,
-          name: rawName,
-          brand,
-          address: [el.tags?.["addr:street"], el.tags?.["addr:suburb"], el.tags?.["addr:city"]].filter(Boolean).join(", ") || "Along your route",
-          lat: pLat,
-          lng: pLng,
+          name: pl.name || cfg.label,
           ...metrics,
         };
       })
-      .filter(Boolean)
+      .filter((pl) => pl.offRouteMeters <= radius)
       .sort((a, b) => a.alongRouteMeters - b.alongRouteMeters)
-      .slice(0, 30);
+      .slice(0, 25);
 
     res.json({ places, alongRoute: true, corridorMeters: radius });
   } catch (err) {
