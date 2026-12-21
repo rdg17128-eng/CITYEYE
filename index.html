@@ -772,7 +772,11 @@
     let watchId = null;
     let isTracking = false;
     let lastLiveCoord = null;
+    let lastRoutedOrigin = null;
+    let userHasRealGPS = false;
+    let userPickedCustomFrom = false;
     let activeStyleId = "streets-v2";
+    let gpsBusy = false;
 
     // Filter state
     const activeFilters = {
@@ -997,11 +1001,13 @@
         .setDOMContent(wrap)
         .addTo(map);
 
-      wrap.querySelector("#pop-dir-btn").addEventListener("click", () => fetchAndShowRoute({ fit: true }));
+      wrap.querySelector("#pop-dir-btn").addEventListener("click", async () => {
+        await ensureRealGPSIfAvailable({ silent: true });
+        await fetchAndShowRoute({ fit: true });
+      });
       wrap.querySelector("#pop-start-btn").addEventListener("click", async () => {
         destPopup.remove();
-        const ok = await fetchAndShowRoute({ fit: false });
-        if (ok) startLiveGPSTracking();
+        await startFromCurrentLocation();
       });
     }
 
@@ -1012,6 +1018,8 @@
 
     fromMarker.on("dragend", () => {
       const p = fromMarker.getLngLat();
+      userPickedCustomFrom = true;
+      userHasRealGPS = false;
       fromPoint = { lng: p.lng, lat: p.lat, label: `Custom Start (${p.lat.toFixed(4)}, ${p.lng.toFixed(4)})` };
       fromInput.value = fromPoint.label;
       if (currentRoute) fetchAndShowRoute({ fit: false });
@@ -1262,6 +1270,7 @@
         currentRoute = data.routes[0];
         routeCoords = currentRoute.geometry.coordinates;
         routeSteps = (currentRoute.legs || []).flatMap((leg) => leg.steps || []);
+        lastRoutedOrigin = { lng: fromPoint.lng, lat: fromPoint.lat };
 
         ensureRouteLayers();
         renderRouteSummary(0);
@@ -1352,10 +1361,119 @@
       return bestIdx;
     }
 
-    function startLiveGPSTracking() {
-      stopLiveGPSTracking();
-      isTracking = true;
+    function applyRealGPSPosition(lng, lat, accuracy, heading, speed, { updateLabel = true, centerMap = false } = {}) {
+      const next = { lng, lat };
+      if (lastLiveCoord) {
+        const bearing = typeof heading === "number" && !Number.isNaN(heading)
+          ? heading
+          : calcBearing(lastLiveCoord, next);
+        const cone = document.getElementById("user-heading-cone");
+        if (cone) cone.style.transform = `rotate(${bearing - map.getBearing()}deg)`;
+      }
+      lastLiveCoord = next;
+      userHasRealGPS = true;
+      fromPoint = {
+        lng,
+        lat,
+        label: updateLabel ? `My Live Location (±${Math.round(accuracy || 0)}m)` : fromPoint.label,
+      };
+      if (updateLabel) {
+        fromInput.value = fromPoint.label;
+        reverseGeocode(lng, lat).then((name) => {
+          if (name && userHasRealGPS && Math.abs(fromPoint.lat - lat) < 0.0002 && Math.abs(fromPoint.lng - lng) < 0.0002) {
+            fromPoint.label = name;
+            fromInput.value = name;
+          }
+        });
+      }
+      fromMarker.setLngLat([lng, lat]);
+      if (centerMap) {
+        map.flyTo({ center: [lng, lat], zoom: Math.max(map.getZoom(), 14.8), pitch: 45, duration: 750 });
+      }
+      return { lng, lat, accuracy, speed };
+    }
+
+    function getCurrentGPSFix({ timeout = 12000 } = {}) {
+      return new Promise((resolve, reject) => {
+        if (!navigator.geolocation) {
+          reject(new Error("Geolocation is not supported in this browser."));
+          return;
+        }
+        navigator.geolocation.getCurrentPosition(
+          (pos) => resolve(pos),
+          (err) => {
+            let reason = "Unable to read GPS location.";
+            if (err.code === 1) reason = "Location permission was denied. Allow location access in your browser bar (lock icon) and try again.";
+            else if (err.code === 2) reason = "GPS position is unavailable. Turn on device Location services and try again.";
+            else if (err.code === 3) reason = "GPS request timed out. Move near a window or check device Location settings.";
+            reject(new Error(reason));
+          },
+          { enableHighAccuracy: true, maximumAge: 0, timeout }
+        );
+      });
+    }
+
+    async function ensureRealGPSIfAvailable({ silent = false, centerMap = false } = {}) {
+      if (userHasRealGPS) return true;
+      if (gpsBusy) return false;
+      gpsBusy = true;
+      try {
+        const pos = await getCurrentGPSFix({ timeout: 10000 });
+        applyRealGPSPosition(
+          pos.coords.longitude,
+          pos.coords.latitude,
+          pos.coords.accuracy,
+          pos.coords.heading,
+          pos.coords.speed,
+          { updateLabel: true, centerMap }
+        );
+        hideError();
+        return true;
+      } catch (err) {
+        if (!silent) showError(err.message);
+        return false;
+      } finally {
+        gpsBusy = false;
+      }
+    }
+
+    async function startFromCurrentLocation() {
       hideError();
+      navBanner.classList.add("open");
+      navArrow.textContent = "◎";
+      navInstruction.innerHTML = `<span class="gps-dot"></span>Finding your current GPS location...`;
+      navMeta.textContent = "Allow location access so the route starts from where you are";
+
+      // ALWAYS fetch fresh live GPS before drawing route on Start (unless user manually set From)
+      if (!userPickedCustomFrom) {
+        try {
+          const pos = await getCurrentGPSFix({ timeout: 12000 });
+          applyRealGPSPosition(
+            pos.coords.longitude,
+            pos.coords.latitude,
+            pos.coords.accuracy,
+            pos.coords.heading,
+            pos.coords.speed,
+            { updateLabel: true, centerMap: false }
+          );
+        } catch (err) {
+          showError(err.message);
+          navInstruction.innerHTML = `<span class="gps-dot"></span>Using selected From point`;
+          navMeta.textContent = "GPS blocked — drag the 3D user icon or allow location access";
+        }
+      }
+
+      // Now calculate route strictly FROM the updated user position -> TO destination
+      const ok = await fetchAndShowRoute({ fit: false });
+      if (ok) startLiveGPSTracking();
+    }
+
+    function startLiveGPSTracking() {
+      if (watchId !== null && navigator.geolocation) {
+        navigator.geolocation.clearWatch(watchId);
+        watchId = null;
+      }
+      isTracking = true;
       navBanner.classList.add("open");
 
       if (map.getLayer("ce-route-line")) {
@@ -1365,13 +1483,13 @@
       const firstStep = routeSteps[0];
       navArrow.textContent = stepArrow(firstStep);
       navInstruction.innerHTML = `<span class="gps-dot"></span>${escapeHtml(firstStep ? stepInstruction(firstStep) : "Live GPS Tracking Active")}`;
-      navMeta.textContent = `${formatDistance(currentRoute ? currentRoute.distance : haversineMeters(fromPoint, destPoint))} to destination · waiting for movement`;
+      navMeta.textContent = `${formatDistance(currentRoute ? currentRoute.distance : haversineMeters(fromPoint, destPoint))} from your location · waiting for movement`;
 
-      // Gently tilt around the USER'S current position — never jump to destination!
+      // Center on the USER's real location — NEVER jump to destination!
       map.easeTo({
         center: [fromPoint.lng, fromPoint.lat],
         pitch: 50,
-        zoom: Math.max(map.getZoom(), 15),
+        zoom: Math.max(map.getZoom(), 15.2),
         duration: 700,
       });
 
@@ -1381,28 +1499,29 @@
       }
 
       watchId = navigator.geolocation.watchPosition(
-        (pos) => {
+        async (pos) => {
           const { latitude: lat, longitude: lng, heading, speed, accuracy } = pos.coords;
           const next = { lng, lat };
+
+          // If route was originally drawn from a different/old point (>= 35m away), reroute immediately!
+          const originShift = lastRoutedOrigin ? haversineMeters(lastRoutedOrigin, next) : Infinity;
+          if (originShift >= 35 && !userPickedCustomFrom) {
+            applyRealGPSPosition(lng, lat, accuracy, heading, speed, { updateLabel: true, centerMap: false });
+            await fetchAndShowRoute({ fit: false });
+            map.easeTo({ center: [lng, lat], duration: 500 });
+            return;
+          }
 
           // Only move the user icon when there is real physical movement (>= 3 m)
           if (lastLiveCoord) {
             const movedMeters = haversineMeters(lastLiveCoord, next);
             if (movedMeters < 3) {
-              navMeta.textContent = `Holding position (±${Math.round(accuracy || 0)}m GPS) · move to update icon`;
+              navMeta.textContent = `Holding at your location (±${Math.round(accuracy || 0)}m) · move to update icon`;
               return;
             }
-            const bearing = typeof heading === "number" && !Number.isNaN(heading)
-              ? heading
-              : calcBearing(lastLiveCoord, next);
-            const cone = document.getElementById("user-heading-cone");
-            if (cone) cone.style.transform = `rotate(${bearing - map.getBearing()}deg)`;
           }
 
-          lastLiveCoord = next;
-          fromPoint = { lng, lat, label: "My Live GPS Location" };
-          fromInput.value = fromPoint.label;
-          fromMarker.setLngLat([lng, lat]);
+          applyRealGPSPosition(lng, lat, accuracy, heading, speed, { updateLabel: false, centerMap: false });
 
           const distToDest = haversineMeters(next, destPoint);
           const idx = nearestStepIndex(lng, lat);
@@ -1422,7 +1541,7 @@
           map.easeTo({ center: [lng, lat], duration: 500 });
         },
         (err) => {
-          navMeta.textContent = `GPS blocked (${err.message}). Icon stays stationary at From point.`;
+          navMeta.textContent = `GPS blocked (${err.message}). Icon stays at your From point.`;
         },
         { enableHighAccuracy: true, maximumAge: 1000, timeout: 15000 }
       );
@@ -1505,6 +1624,8 @@
     }
 
     wireAutocomplete(fromInput, fromSug, (pt) => {
+      userPickedCustomFrom = true;
+      userHasRealGPS = false;
       fromPoint = pt;
       fromInput.value = pt.label;
       fromMarker.setLngLat([pt.lng, pt.lat]);
@@ -1535,29 +1656,25 @@
       });
     });
 
-    document.getElementById("gps-btn").addEventListener("click", () => {
-      if (!navigator.geolocation) {
-        showError("Geolocation is not supported in this browser.");
-        return;
+    document.getElementById("gps-btn").addEventListener("click", async () => {
+      hideError();
+      userPickedCustomFrom = false;
+      try {
+        const pos = await getCurrentGPSFix({ timeout: 12000 });
+        applyRealGPSPosition(
+          pos.coords.longitude,
+          pos.coords.latitude,
+          pos.coords.accuracy,
+          pos.coords.heading,
+          pos.coords.speed,
+          { updateLabel: true, centerMap: true }
+        );
+        if (currentRoute) {
+          await fetchAndShowRoute({ fit: true });
+        }
+      } catch (err) {
+        showError(err.message);
       }
-      navigator.geolocation.getCurrentPosition(
-        async (pos) => {
-          hideError();
-          const { latitude: lat, longitude: lng } = pos.coords;
-          fromPoint = { lng, lat, label: "My Live GPS Location" };
-          fromInput.value = fromPoint.label;
-          fromMarker.setLngLat([lng, lat]);
-          lastLiveCoord = { lng, lat };
-          map.flyTo({ center: [lng, lat], zoom: 14.8, pitch: 40 });
-          const name = await reverseGeocode(lng, lat);
-          if (name) {
-            fromPoint.label = name;
-            fromInput.value = name;
-          }
-          if (currentRoute) fetchAndShowRoute({ fit: true });
-        },
-        () => showError("Location permission denied. Drag the 3D user icon or search a From location.")
-      );
     });
 
     document.getElementById("swap-btn").addEventListener("click", () => {
@@ -1580,11 +1697,15 @@
       });
     });
 
-    document.getElementById("directions-btn").addEventListener("click", () => fetchAndShowRoute({ fit: true }));
+    document.getElementById("directions-btn").addEventListener("click", async () => {
+      if (!userPickedCustomFrom) {
+        await ensureRealGPSIfAvailable({ silent: true });
+      }
+      await fetchAndShowRoute({ fit: true });
+    });
     document.getElementById("start-btn").addEventListener("click", async () => {
       if (destPopup) destPopup.remove();
-      const ok = currentRoute ? true : await fetchAndShowRoute({ fit: false });
-      if (ok) startLiveGPSTracking();
+      await startFromCurrentLocation();
     });
     document.getElementById("clear-btn").addEventListener("click", () => {
       clearRouteLayers();
@@ -1602,8 +1723,9 @@
       });
     });
 
-    map.on("load", () => {
-      // Enable Traffic Flow & Accidents filters? Keep user in control; open destination prompt immediately.
+    map.on("load", async () => {
+      // Try politely to snap the 3D user icon to the user's real GPS location on load
+      await ensureRealGPSIfAvailable({ silent: true, centerMap: true });
       openDestinationPrompt();
     });
     map.on("error", (e) => {
