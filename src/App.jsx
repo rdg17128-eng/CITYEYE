@@ -28,6 +28,7 @@ import SearchBar from "./components/SearchBar.jsx";
 import NearbyBar from "./components/NearbyBar.jsx";
 import RoutePanel from "./components/RoutePanel.jsx";
 import NavigationHUD from "./components/NavigationHUD.jsx";
+import LoginPage from "./components/LoginPage.jsx";
 
 const STYLES = [
   { id: "streets-v2", label: "Streets" },
@@ -36,7 +37,7 @@ const STYLES = [
   { id: "topo-v2", label: "Topo" },
 ];
 
-export default function App() {
+function MapApp({ user, onLogout }) {
   const mapContainerRef = useRef(null);
   const mapRef = useRef(null);
   const userMarkerRef = useRef(null);
@@ -1056,7 +1057,17 @@ export default function App() {
             <span className="brand-dot" />
             <span>CivicEye Maps</span>
           </div>
-          <span className="hint-chip">Click map = Pin · Dbl = Zoom</span>
+          <div className="user-chip">
+            {user?.picture ? (
+              <img src={user.picture} alt={user.name} className="user-chip-avatar" referrerPolicy="no-referrer" />
+            ) : (
+              <span className="user-chip-fallback">{(user?.name || "G")[0].toUpperCase()}</span>
+            )}
+            <span className="user-chip-name">{user?.name?.split(" ")[0] || "Guest"}</span>
+            <button type="button" className="user-chip-out" onClick={onLogout} title="Sign out">
+              {user?.provider === "google" ? "Sign out" : "Login"}
+            </button>
+          </div>
         </div>
 
         <SearchBar
@@ -1365,4 +1376,61 @@ export default function App() {
       {errorMsg && <div className="error-banner">{errorMsg}</div>}
     </div>
   );
+}
+
+export default function App() {
+  const [authChecked, setAuthChecked] = useState(false);
+  const [authConfig, setAuthConfig] = useState({ googleConfigured: false, redirectUri: "" });
+  const [user, setUser] = useState(null);
+  const [guestMode, setGuestMode] = useState(false);
+  const [authError, setAuthError] = useState("");
+
+  useEffect(() => {
+    const sp = new URLSearchParams(window.location.search);
+    const err = sp.get("auth_error");
+    if (err) {
+      setAuthError(err);
+      sp.delete("auth_error");
+      const clean = `${window.location.pathname}${sp.toString() ? `?${sp.toString()}` : ""}`;
+      window.history.replaceState({}, "", clean);
+    }
+
+    Promise.all([api.authConfig(), api.authMe()])
+      .then(([cfg, me]) => {
+        setAuthConfig(cfg);
+        if (me.authenticated && me.user) {
+          setUser(me.user);
+        }
+      })
+      .finally(() => setAuthChecked(true));
+  }, []);
+
+  const handleLogout = async () => {
+    if (user?.provider === "google") {
+      await api.logout();
+    }
+    setUser(null);
+    setGuestMode(false);
+  };
+
+  if (!authChecked) {
+    return (
+      <div className="login-shell">
+        <div className="login-grid-bg" />
+        <div className="login-loading">Loading CivicEye Maps...</div>
+      </div>
+    );
+  }
+
+  if (!user && !guestMode) {
+    return (
+      <LoginPage
+        authConfig={authConfig}
+        authError={authError}
+        onGuestContinue={() => setGuestMode(true)}
+      />
+    );
+  }
+
+  return <MapApp user={user} onLogout={handleLogout} />;
 }

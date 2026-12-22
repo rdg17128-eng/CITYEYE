@@ -1,4 +1,5 @@
 import express from "express";
+import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -21,9 +22,164 @@ if (fs.existsSync(envPath)) {
 
 const PORT = Number(process.env.PORT || 3000);
 const MAPTILER_API_KEY = process.env.MAPTILER_API_KEY || "";
+const GOOGLE_CLIENT_ID = process.env.GOOGLE_CLIENT_ID || "";
+const GOOGLE_CLIENT_SECRET = process.env.GOOGLE_CLIENT_SECRET || "";
+const GOOGLE_REDIRECT_URI = process.env.GOOGLE_REDIRECT_URI || `http://localhost:${PORT}/auth/google/callback`;
+const SESSION_SECRET = process.env.SESSION_SECRET || crypto.randomBytes(32).toString("hex");
+const COOKIE_SECURE = process.env.NODE_ENV === "production";
+const SESSION_COOKIE = "ce_session";
+const STATE_COOKIE = "ce_oauth_state";
+const SESSION_MAX_AGE_MS = 7 * 24 * 60 * 60 * 1000;
+
+const isGoogleConfigured = Boolean(GOOGLE_CLIENT_ID && GOOGLE_CLIENT_SECRET);
+
+function parseCookies(cookieHeader = "") {
+  const out = {};
+  for (const part of String(cookieHeader).split(";")) {
+    const idx = part.indexOf("=");
+    if (idx === -1) continue;
+    const key = part.slice(0, idx).trim();
+    const val = part.slice(idx + 1).trim();
+    out[key] = decodeURIComponent(val);
+  }
+  return out;
+}
+
+function setCookie(res, name, value, maxAgeSec) {
+  const attrs = [
+    `${name}=${encodeURIComponent(value)}`,
+    "Path=/",
+    "HttpOnly",
+    "SameSite=Lax",
+    `Max-Age=${maxAgeSec}`,
+  ];
+  if (COOKIE_SECURE) attrs.push("Secure");
+  res.append("Set-Cookie", attrs.join("; "));
+}
+
+function clearCookie(res, name) {
+  setCookie(res, name, "", 0);
+}
+
+function signSession(userObj) {
+  const payload = Buffer.from(
+    JSON.stringify({ ...userObj, exp: Date.now() + SESSION_MAX_AGE_MS }),
+    "utf8"
+  ).toString("base64url");
+  const sig = crypto.createHmac("sha256", SESSION_SECRET).update(payload).digest("base64url");
+  return `${payload}.${sig}`;
+}
+
+function verifySession(token) {
+  if (!token || !token.includes(".")) return null;
+  const [payload, sig] = token.split(".");
+  if (!payload || !sig) return null;
+  const expected = crypto.createHmac("sha256", SESSION_SECRET).update(payload).digest("base64url");
+  const a = Buffer.from(sig);
+  const b = Buffer.from(expected);
+  if (a.length !== b.length || !crypto.timingSafeEqual(a, b)) return null;
+  try {
+    const parsed = JSON.parse(Buffer.from(payload, "base64url").toString("utf8"));
+    if (!parsed.exp || parsed.exp < Date.now()) return null;
+    return {
+      sub: parsed.sub,
+      name: parsed.name,
+      email: parsed.email,
+      picture: parsed.picture || null,
+      provider: "google",
+    };
+  } catch {
+    return null;
+  }
+}
 
 const app = express();
 app.use(express.json());
+
+// ---------------- Google OAuth 2.0 Routes ----------------
+app.get("/api/auth/config", (_req, res) => {
+  res.json({
+    googleConfigured: isGoogleConfigured,
+    redirectUri: GOOGLE_REDIRECT_URI,
+  });
+});
+
+app.get("/api/auth/me", (req, res) => {
+  const cookies = parseCookies(req.headers.cookie);
+  const user = verifySession(cookies[SESSION_COOKIE]);
+  if (!user) return res.json({ authenticated: false, user: null });
+  res.json({ authenticated: true, user });
+});
+
+app.get("/auth/google", (_req, res) => {
+  if (!isGoogleConfigured) {
+    return res.redirect("/?auth_error=not_configured");
+  }
+  const state = crypto.randomBytes(24).toString("base64url");
+  setCookie(res, STATE_COOKIE, state, 600);
+  const authUrl = new URL("https://accounts.google.com/o/oauth2/v2/auth");
+  authUrl.searchParams.set("client_id", GOOGLE_CLIENT_ID);
+  authUrl.searchParams.set("redirect_uri", GOOGLE_REDIRECT_URI);
+  authUrl.searchParams.set("response_type", "code");
+  authUrl.searchParams.set("scope", "openid email profile");
+  authUrl.searchParams.set("state", state);
+  authUrl.searchParams.set("prompt", "select_account");
+  res.redirect(authUrl.toString());
+});
+
+app.get("/auth/google/callback", async (req, res) => {
+  const { code, state, error } = req.query;
+  const cookies = parseCookies(req.headers.cookie);
+  const expectedState = cookies[STATE_COOKIE];
+  clearCookie(res, STATE_COOKIE);
+
+  if (error) {
+    return res.redirect(`/?auth_error=${encodeURIComponent(String(error))}`);
+  }
+  if (!isGoogleConfigured || !code || !state || !expectedState || state !== expectedState) {
+    return res.redirect("/?auth_error=invalid_state");
+  }
+
+  try {
+    const tokenRes = await fetch("https://oauth2.googleapis.com/token", {
+      method: "POST",
+      headers: { "Content-Type": "application/x-www-form-urlencoded" },
+      body: new URLSearchParams({
+        code: String(code),
+        client_id: GOOGLE_CLIENT_ID,
+        client_secret: GOOGLE_CLIENT_SECRET,
+        redirect_uri: GOOGLE_REDIRECT_URI,
+        grant_type: "authorization_code",
+      }),
+    });
+    if (!tokenRes.ok) {
+      return res.redirect("/?auth_error=token_exchange_failed");
+    }
+    const tokenData = await tokenRes.json();
+    const userRes = await fetch("https://openidconnect.googleapis.com/v1/userinfo", {
+      headers: { Authorization: `Bearer ${tokenData.access_token}` },
+    });
+    if (!userRes.ok) {
+      return res.redirect("/?auth_error=userinfo_failed");
+    }
+    const profile = await userRes.json();
+    const sessionToken = signSession({
+      sub: profile.sub,
+      name: profile.name || profile.email,
+      email: profile.email,
+      picture: profile.picture || null,
+    });
+    setCookie(res, SESSION_COOKIE, sessionToken, Math.floor(SESSION_MAX_AGE_MS / 1000));
+    res.redirect("/");
+  } catch {
+    res.redirect("/?auth_error=oauth_network_error");
+  }
+});
+
+app.post("/auth/logout", (_req, res) => {
+  clearCookie(res, SESSION_COOKIE);
+  res.json({ ok: true });
+});
 
 const DEMO_TRAFFIC = {
   isDemo: true,

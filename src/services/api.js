@@ -1,4 +1,20 @@
 export const api = {
+  async authConfig() {
+    const res = await fetch("/api/auth/config");
+    if (!res.ok) return { googleConfigured: false, redirectUri: "" };
+    return res.json();
+  },
+
+  async authMe() {
+    const res = await fetch("/api/auth/me", { credentials: "same-origin" });
+    if (!res.ok) return { authenticated: false, user: null };
+    return res.json();
+  },
+
+  async logout() {
+    await fetch("/auth/logout", { method: "POST", credentials: "same-origin" });
+  },
+
   async config() {
     const res = await fetch("/api/config");
     if (!res.ok) throw new Error("Could not load map configuration.");
